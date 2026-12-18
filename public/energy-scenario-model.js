@@ -28,7 +28,7 @@ export const defaults = {
   anwbPurchaseFee: 1.7,
   dynamicBuy: 30, dynamicSell: 4, dynamicMonthly: 8.50, dynamicBonus: 0,
   gridFee: 582.45, taxCredit: 628.69, upperTaxDiscount: 2.4442,
-  switchDate: '2027-07-01',
+  contractStart: '2027-02-02', switchDate: '2027-07-01',
   historicalEvKwh: 1500, historicalSolarShare: 30, jeepKwh: 1500, futureSolarShare: 30,
   futureKm: 12000, ioniqConsumption: 17, ex30Consumption: 19, konaConsumption: 17, compactConsumption: 15,
   jeepRebate: 0, jeepRebateShare: 100, futureRebate: 0, futureRebateShare: 0,
@@ -40,7 +40,11 @@ export const defaults = {
   hotWaterShift: 0, otherShift: 0, batteryOutput: 0, batteryEfficiency: 90, batteryAnnualCost: 0,
 };
 
-export const period = { start: '2027-02-02', end: '2028-02-02' };
+export function contractPeriod(start = defaults.contractStart) {
+  const end = new Date(start + 'T00:00:00Z');
+  end.setUTCFullYear(end.getUTCFullYear() + 1);
+  return { start, end: end.toISOString().slice(0, 10) };
+}
 
 export const replacementVehicles = [
   { id: 'ioniq', name: 'IONIQ 6 RWD 77,4 kWh' },
@@ -54,7 +58,7 @@ const vehicles = [
   ...replacementVehicles.map(({ id, name }) => ({ id, label: name })),
 ];
 
-function daysFraction(switchDate) {
+function daysFraction(switchDate, period) {
   const start = Date.parse(period.start);
   const end = Date.parse(period.end);
   const change = Date.parse(switchDate);
@@ -92,8 +96,25 @@ export function readSharedMeterProfile(hash) {
   return gridIn <= 1000000 && gridOut <= 1000000 ? { profile: 'custom', gridIn, gridOut } : null;
 }
 
+export function readSharedContractOffers(hash) {
+  if (!hash.startsWith('#aanbod?')) return null;
+  const query = new URLSearchParams(hash.slice(8));
+  const offerFields = Object.keys(defaults).filter(key => key.startsWith('vandebron'));
+  const fields = [...offerFields, 'dynamicBuy', 'dynamicSell', 'gridIn', 'gridOut'];
+  const values = {};
+  for (const field of fields) {
+    const value = query.get(field);
+    if (value !== null && /^-?\d{1,7}(?:\.\d{1,4})?$/.test(value)) values[field] = Number(value);
+  }
+  const start = query.get('contractStart');
+  if (start && /^2027-\d{2}-\d{2}$/.test(start) && Number.isFinite(Date.parse(start))
+    && new Date(start).toISOString().slice(0, 10) === start) values.contractStart = start;
+  if (Number.isFinite(values.gridIn) && Number.isFinite(values.gridOut)) values.profile = 'custom';
+  return Object.keys(values).length ? values : null;
+}
+
 export function calculateScenarios(s) {
-  const fraction = daysFraction(s.switchDate);
+  const fraction = daysFraction(s.switchDate, contractPeriod(s.contractStart));
   const contracts = [
     { id: 'fixed', label: 'Vattenfall · 1 jaar vast', buy: s.fixedBuy,
       sell: s.fixedCompensation - s.fixedExportFee, monthly: s.fixedMonthly, bonus: s.fixedBonus },

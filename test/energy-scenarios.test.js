@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateScenarios, defaults as scenarioDefaults, profiles as scenarioProfiles, readSharedMeterProfile } from '../public/energy-scenario-model.js';
+import { calculateScenarios, defaults as scenarioDefaults, profiles as scenarioProfiles, readSharedMeterProfile, readSharedContractOffers, contractPeriod } from '../public/energy-scenario-model.js';
 
 test('energiescenario’s vergelijken beide contracten en behouden de gemeten Jeep-referentie', () => {
   for (const profile of Object.values(scenarioProfiles)) {
@@ -104,4 +104,11 @@ test('ieder Vandebron-aanbod doet afzonderlijk mee met gedeelde marktprijs en ja
   assert.equal(byId.vandebronDynamic.buy.toFixed(2), '29.80');
   assert.equal(byId.vandebronDynamic.sell, 2);
   assert.equal(byId.vandebron, undefined);
+});
+
+test('privé-aanbodlink herkent alleen rekenvelden en een geldige contractdatum', () => {
+  const values = readSharedContractOffers('#aanbod?contractStart=2027-03-03&vandebronBuy=27.123&gridIn=1234&gridOut=5678&jeepKwh=999');
+  assert.deepEqual(values, { vandebronBuy: 27.123, gridIn: 1234, gridOut: 5678, contractStart: '2027-03-03', profile: 'custom' });
+  assert.deepEqual(contractPeriod(values.contractStart), { start: '2027-03-03', end: '2028-03-03' });
+  assert.equal(readSharedContractOffers('#aanbod?contractStart=2027-02-31&vandebronBuy=geen'), null);
 });

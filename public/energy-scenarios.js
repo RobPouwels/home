@@ -1,4 +1,4 @@
-import { calculateScenarios, defaults, marketCases, period, profiles, readSharedMeterProfile, replacementVehicles, vandebronFixedTerms } from './energy-scenario-model.js';
+import { calculateScenarios, defaults, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, vandebronFixedTerms } from './energy-scenario-model.js';
 
 const storageKey = 'thuis_energy_scenarios_v1';
 const euros = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -8,35 +8,36 @@ const amount = value => kwh.format(value) + ' kWh';
 
 const groups = [
   ['Meetprofiel', [
+    ['contractStart', 'Ingangsdatum contract', 'date'],
     ['gridIn', 'Netafname', 'kWh/jaar'],
     ['gridOut', 'Teruglevering', 'kWh/jaar'],
     ['historicalEvKwh', 'Thuisladen in meetprofiel', 'kWh/jaar'],
     ['historicalSolarShare', 'Daarvan direct uit zonnepanelen', '%'],
   ]],
   ['Vattenfall · 1 jaar vast', [
-    ['fixedBuy', 'Afname incl. btw en belasting', 'ct/kWh', '.01'],
-    ['fixedCompensation', 'Terugleververgoeding', 'ct/kWh', '.01'],
-    ['fixedExportFee', 'Terugleverkosten', 'ct/kWh', '.01'],
-    ['fixedMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
+    ['fixedBuy', 'Afname incl. btw en belasting', 'ct/kWh', '.001'],
+    ['fixedCompensation', 'Terugleververgoeding', 'ct/kWh', '.001'],
+    ['fixedExportFee', 'Terugleverkosten', 'ct/kWh', '.001'],
+    ['fixedMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['fixedBonus', 'Welkomstkorting', '€/jaar'],
   ]],
   ...vandebronFixedTerms.map(({ id, years }) => ['Vandebron · ' + years + ' jaar vast', [
-    [id + 'Buy', 'Afname incl. btw en belasting', 'ct/kWh', '.01'],
-    [id + 'Compensation', 'Terugleververgoeding', 'ct/kWh', '.01'],
-    [id + 'ExportFee', 'Terugleverkosten', 'ct/kWh', '.01'],
-    [id + 'Monthly', 'Vaste leveringskosten', '€/maand', '.01'],
+    [id + 'Buy', 'Afname incl. btw en belasting', 'ct/kWh', '.001'],
+    [id + 'Compensation', 'Terugleververgoeding', 'ct/kWh', '.001'],
+    [id + 'ExportFee', 'Terugleverkosten', 'ct/kWh', '.001'],
+    [id + 'Monthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     [id + 'Bonus', 'Eenmalige korting over de hele looptijd', '€'],
   ], 'Vul de vier tarieven uit dit aanbod in. Vul 0 in als een tarief nul is. De vergelijking verdeelt een eenmalige korting over de looptijd.']),
   ['Vandebron · dynamisch', [
     ['vandebronDynamicFee', 'Inkoopopslag incl. btw', 'ct/kWh', '.01'],
     ['vandebronDynamicExportFee', 'Inhouding op de beursprijs bij teruglevering', 'ct/kWh', '.01', -200],
-    ['vandebronDynamicMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
+    ['vandebronDynamicMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['vandebronDynamicBonus', 'Korting eerste contractjaar', '€'],
   ], 'Vul de drie tarieven uit het aanbod in. Beide dynamische contracten gebruiken hetzelfde marktprijsscenario. Een opslag ten gunste van teruglevering vul je als negatieve inhouding in.'],
   ['ANWB Energie · dynamisch', [
-    ['dynamicBuy', 'Gemiddelde afname incl. btw en belasting', 'ct/kWh', '.01'],
-    ['dynamicSell', 'Gemiddelde netto teruglevering', 'ct/kWh', '.01', -200],
-    ['dynamicMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
+    ['dynamicBuy', 'Gemiddelde afname incl. btw en belasting', 'ct/kWh', '.001'],
+    ['dynamicSell', 'Gemiddelde netto teruglevering', 'ct/kWh', '.001', -200],
+    ['dynamicMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['dynamicBonus', 'Welkomstkorting', '€/jaar'],
     ['anwbPurchaseFee', 'Inkoopopslag in de ANWB-afnameprijs', 'ct/kWh', '.01'],
   ]],
@@ -76,7 +77,7 @@ const groups = [
 
 function fieldMarkup([name, label, unit, step = '1', min = 0]) {
   const attrs = unit === 'date'
-    ? `type="date" min="${period.start}" max="${period.end}"`
+    ? `type="date" min="2027-01-01" max="${name === 'contractStart' ? '2027-12-31' : '2028-12-31'}"`
     : `type="number" step="${step}" min="${min}" max="${unit === '%' ? 100 : 1000000}"`;
   return `<label class="scenario-field"><span>${label}</span>
     <span class="scenario-input"><input name="${name}" ${attrs} ${name.startsWith('vandebron') && !name.endsWith('Bonus') ? '' : 'required'}>
@@ -162,12 +163,16 @@ export function mountEnergyScenarios(page, meterProfile) {
       return;
     }
     const s = Object.fromEntries([...new FormData(form)].map(([name, value]) =>
-      [name, name === 'profile' || name === 'switchDate' || value === '' ? value : Number(value)]));
+      [name, name === 'profile' || name.endsWith('Date') || name === 'contractStart' || value === '' ? value : Number(value)]));
     const invalidVehicle = replacementVehicles.find(({ id }) => s[id + 'Residual'] > s[id + 'Purchase']);
     if (invalidVehicle) {
       status.textContent = invalidVehicle.name + ' · De restwaarde mag hoogstens gelijk zijn aan de aankoopprijs. De bedragen hieronder horen bij de vorige geldige invoer.';
       return;
     }
+    const period = contractPeriod(s.contractStart);
+    const dateFormat = new Intl.DateTimeFormat('nl-NL', { dateStyle: 'long', timeZone: 'UTC' });
+    page.querySelector('#scenarioPeriod').textContent = 'Vergelijk vast en dynamisch vanaf '
+      + dateFormat.format(new Date(period.start)) + ' voor twaalf maanden.';
     const preset = Object.entries(marketCases).find(([, values]) =>
       values.buy === s.dynamicBuy && values.sell === s.dynamicSell);
     market.value = preset?.[0] ?? 'custom';
@@ -211,7 +216,7 @@ export function addEnergyScenarioPage() {
   page.setAttribute('aria-labelledby', 'scenarioTitle');
   page.innerHTML = `<div class="page-intro scenario-intro">
     <h1 id="scenarioTitle">Energiescenario’s</h1>
-    <p class="muted">Vergelijk vast en dynamisch voor 2 februari 2027 t/m 1 februari 2028. Bereken het effect van zonnepanelen, een warmtepomp en thuisladen.</p>
+    <p class="muted"><span id="scenarioPeriod"></span> Bereken het effect van zonnepanelen, een warmtepomp en thuisladen.</p>
   </div>
   <form class="panel scenario-form">
     <div class="scenario-form-head">
@@ -272,7 +277,7 @@ export function addEnergyScenarioPage() {
     button.innerHTML = '<i aria-hidden="true">≋</i>' + (mobile ? '<small>Scenario’s</small>' : 'Energiescenario’s');
     document.querySelector(selector + ' [data-page="energie"]').after(button);
   }
-  const meterProfile = readSharedMeterProfile(location.hash);
+  const meterProfile = readSharedContractOffers(location.hash) ?? readSharedMeterProfile(location.hash);
   if (meterProfile) {
     history.replaceState(history.state, '', location.pathname + location.search + '#energiescenarios');
   }
