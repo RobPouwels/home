@@ -1,4 +1,4 @@
-import { calculateScenarios, defaults, marketCases, period, profiles, replacementVehicles } from './energy-scenario-model.js';
+import { calculateScenarios, defaults, marketCases, period, profiles, readSharedMeterProfile, replacementVehicles } from './energy-scenario-model.js';
 
 const storageKey = 'thuis_energy_scenarios_v1';
 const euros = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -20,6 +20,13 @@ const groups = [
     ['fixedMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
     ['fixedBonus', 'Welkomstkorting', '€/jaar'],
   ]],
+  ['Vandebron · persoonlijk verlengaanbod', [
+    ['vandebronBuy', 'Afname incl. btw en belasting', 'ct/kWh', '.01'],
+    ['vandebronCompensation', 'Terugleververgoeding', 'ct/kWh', '.01'],
+    ['vandebronExportFee', 'Terugleverkosten', 'ct/kWh', '.01'],
+    ['vandebronMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
+    ['vandebronBonus', 'Korting', '€/jaar'],
+  ], 'Vul de vier tarieven uit je aanbod voor het nieuwe contract in. Vul 0 in als een tarief nul is. Vandebron verschijnt zodra alle vier bekend zijn.'],
   ['ANWB Energie · dynamisch', [
     ['dynamicBuy', 'Gemiddelde afname incl. btw en belasting', 'ct/kWh', '.01'],
     ['dynamicSell', 'Gemiddelde netto teruglevering', 'ct/kWh', '.01', -200],
@@ -65,7 +72,7 @@ function fieldMarkup([name, label, unit, step = '1', min = 0]) {
     ? `type="date" min="${period.start}" max="${period.end}"`
     : `type="number" step="${step}" min="${min}" max="${unit === '%' ? 100 : 1000000}"`;
   return `<label class="scenario-field"><span>${label}</span>
-    <span class="scenario-input"><input name="${name}" ${attrs} required>
+    <span class="scenario-input"><input name="${name}" ${attrs} ${name.startsWith('vandebron') && name !== 'vandebronBonus' ? '' : 'required'}>
     ${unit === 'date' ? '' : `<span>${unit}</span>`}</span></label>`;
 }
 
@@ -99,10 +106,11 @@ function vehicleRow(s, item) {
   const { energy, results } = item;
   if (!energy) return `<section class="panel scenario-vehicle">
     <h3>${item.label}</h3><p>De ingevulde EV-afname of zonnestroom past niet binnen het gekozen meetprofiel. Controleer het thuisladen en het aandeel zonnestroom.</p></section>`;
-  const delta = Math.round(results[1].energyTotal) - Math.round(results[0].energyTotal);
-  const difference = delta
-    ? `${delta > 0 ? 'Vast' : 'Dynamisch'} scheelt ${money(Math.abs(delta))} per jaar`
-    : 'Beide contracten komen gelijk uit';
+  const costs = results.map(result => Math.round(result.energyTotal));
+  const order = [...costs].sort((a, b) => a - b);
+  const winner = costs.indexOf(order[0]);
+  const difference = order[0] === order[1] ? 'Gedeelde laagste kosten'
+    : results[winner].label + ' scheelt ' + money(order[1] - order[0]) + ' per jaar';
   const stats = [
     ['Netafname', amount(energy.gridIn)],
     ['Teruglevering', amount(energy.gridOut)],
@@ -117,20 +125,20 @@ function vehicleRow(s, item) {
     <dl class="scenario-stats">${stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
     <div class="scenario-card-grid">${results.map((result, index) => card(
       { ...result, gridFee: s.gridFee, taxCredit: s.taxCredit, batteryAnnualCost: s.batteryAnnualCost },
-      (index === 0 && delta > 0) || (index === 1 && delta < 0),
+      costs[index] === order[0] && order[0] !== order[1],
     )).join('')}</div>
     ${ownershipKnown ? '' : '<p class="muted small scenario-owner-note">Vul autokosten in voor een vergelijking inclusief bezit.</p>'}
   </section>`;
 }
 
-export function mountEnergyScenarios(page) {
+export function mountEnergyScenarios(page, meterProfile) {
   const form = page.querySelector('form');
   const results = page.querySelector('#scenarioResults');
   const status = page.querySelector('#scenarioStatus');
   const market = page.querySelector('#scenarioMarket');
   const inputs = page.querySelector('#scenarioInputs');
-  inputs.innerHTML = groups.map(([title, fields]) => `<details class="scenario-group">
-    <summary>${title}</summary><div class="scenario-fields">${fields.map(fieldMarkup).join('')}</div>
+  inputs.innerHTML = groups.map(([title, fields, hint]) => `<details class="scenario-group">
+    <summary>${title}</summary>${hint ? `<p class="muted small">${hint}</p>` : ''}<div class="scenario-fields">${fields.map(fieldMarkup).join('')}</div>
     </details>`).join('');
 
   function restore(values) {
@@ -147,7 +155,7 @@ export function mountEnergyScenarios(page) {
       return;
     }
     const s = Object.fromEntries([...new FormData(form)].map(([name, value]) =>
-      [name, name === 'profile' || name === 'switchDate' ? value : Number(value)]));
+      [name, name === 'profile' || name === 'switchDate' || value === '' ? value : Number(value)]));
     const invalidVehicle = replacementVehicles.find(({ id }) => s[id + 'Residual'] > s[id + 'Purchase']);
     if (invalidVehicle) {
       status.textContent = invalidVehicle.name + ' · De restwaarde mag hoogstens gelijk zijn aan de aankoopprijs. De bedragen hieronder horen bij de vorige geldige invoer.';
@@ -167,7 +175,7 @@ export function mountEnergyScenarios(page) {
 
   let stored;
   try { stored = JSON.parse(localStorage.getItem(storageKey)); } catch {}
-  restore(stored);
+  restore({ ...stored, ...meterProfile });
   form.addEventListener('submit', event => event.preventDefault());
   form.addEventListener('input', event => {
     const { name, value } = event.target;
@@ -234,7 +242,7 @@ export function addEnergyScenarioPage() {
       <li>De Jeep loopt in de berekening tot 1 juli 2027. De Jeep-referentie trekt het huidige laadgedrag door over twaalf maanden, zodat je het effect van de autowissel ziet.</li>
       <li>De gemeten netafname en teruglevering bevatten het oude laadgedrag al. De berekening vervangt dat aandeel. Zonnestroom voor de auto kan de teruglevering verlagen. Warm water, overig verbruik en batterij gebruiken alleen het resterende jaaroverschot en vervangen maximaal de resterende netafname. Er is geen simulatie per kwartier.</li>
       <li>Netafname, teruglevering, thuisladen en het aandeel eigen zonnestroom zijn aanpasbare voorbeelden. Vul voor een eigen vergelijking je gemeten jaarcijfers en thuislaadgedrag in. Ecotap-vergoedingen, autokosten en extra maatregelen beginnen op € 0 of 0 kWh. Aankoop en restwaarde worden over de gekozen bezitstermijn verdeeld. Jaarlijkse autokosten worden naar gebruiksdagen toegerekend. Neem publiek laden desgewenst op bij overige autokosten.</li>
-      <li>Vattenfall gebruikt de tarieven uit de decembervergelijking. ANWB gebruikt invoerscenario’s voor gewogen gemiddelde prijzen, inclusief belastingen en opslagen bij afname. Netto teruglevering mag ook negatief zijn. Welkomstkortingen staan op € 0 totdat je je persoonlijke aanbod invult.</li>
+      <li>Vattenfall gebruikt de tarieven uit de decembervergelijking. ANWB gebruikt invoerscenario’s voor gewogen gemiddelde prijzen, inclusief belastingen en opslagen bij afname. Netto teruglevering mag ook negatief zijn. Het persoonlijke Vandebron-verlengaanbod start leeg. Vul bij een dubbel tarief het gewogen gemiddelde van normaal en dal in op basis van je afname. Gebruik de oude salderings- en staffeltarieven alleen om de jaarafrekening te lezen. Welkomstkortingen staan op € 0 totdat je je persoonlijke aanbod invult.</li>
       <li>Netbeheer gebruikt het Liander-tarief voor een gebruikelijke bemeten aansluiting t/m 3 × 25 A als startwaarde. Belastingen en netbeheer volgen voor het hele contractjaar de 2027-waarden. De laatste maand valt in 2028. De berekening gebruikt dezelfde grens van 10.000 kWh voor de belastingschijf over twaalf maanden.</li>
     </ul>
     <p class="small">Bronnen voor startwaarden, december 2026</p>
@@ -257,5 +265,9 @@ export function addEnergyScenarioPage() {
     button.innerHTML = '<i aria-hidden="true">≋</i>' + (mobile ? '<small>Scenario’s</small>' : 'Energiescenario’s');
     document.querySelector(selector + ' [data-page="energie"]').after(button);
   }
-  mountEnergyScenarios(page);
+  const meterProfile = readSharedMeterProfile(location.hash);
+  if (meterProfile) {
+    history.replaceState(history.state, '', location.pathname + location.search + '#energiescenarios');
+  }
+  mountEnergyScenarios(page, meterProfile);
 }

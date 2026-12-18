@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateScenarios, defaults as scenarioDefaults, profiles as scenarioProfiles } from '../public/energy-scenario-model.js';
+import { calculateScenarios, defaults as scenarioDefaults, profiles as scenarioProfiles, readSharedMeterProfile } from '../public/energy-scenario-model.js';
 
 test('energiescenario’s vergelijken beide contracten en behouden de gemeten Jeep-referentie', () => {
   for (const profile of Object.values(scenarioProfiles)) {
@@ -66,4 +66,25 @@ test('Volvo EX30 en KONA hebben een eigen verbruik en prijs voor elk contract', 
   assert.equal(kona.energy.newKwh, 1700);
   assert.deepEqual(ex30.results.map(result => result.ownership), [5500, 5500]);
   assert.deepEqual(kona.results.map(result => result.ownership), [4000, 4000]);
+});
+
+test('Vandebron verschijnt pas met complete tarieven, waarbij nultarief geldig is', () => {
+  const values = {
+    ...scenarioDefaults, vandebronBuy: 29, vandebronCompensation: 8,
+    vandebronExportFee: 4, vandebronMonthly: 0, vandebronBonus: 100,
+  };
+  const [reference] = calculateScenarios(values);
+  const offer = reference.results.find(result => result.id === 'vandebron');
+  assert.equal(offer.purchase, 1450);
+  assert.equal(offer.exportCredit, 160);
+  assert.equal(offer.utility.toFixed(2), '1143.76');
+  assert.equal(calculateScenarios({ ...values, vandebronMonthly: '' })[0].results.length, 2);
+});
+
+test('een meetprofiellink leest alleen geldige verbruikswaarden', () => {
+  assert.deepEqual(readSharedMeterProfile('#meetprofiel=1234,5678'), {
+    profile: 'custom', gridIn: 1234, gridOut: 5678,
+  });
+  assert.equal(readSharedMeterProfile('#meetprofiel=1234,NaN'), null);
+  assert.equal(readSharedMeterProfile('#meetprofiel=1234,9999999'), null);
 });

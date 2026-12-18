@@ -14,6 +14,7 @@ export const defaults = {
   gridIn: profiles.homewizard.gridIn,
   gridOut: profiles.homewizard.gridOut,
   fixedBuy: 30.12, fixedCompensation: 8.05, fixedExportFee: 4.11, fixedMonthly: 10.99, fixedBonus: 0,
+  vandebronBuy: '', vandebronCompensation: '', vandebronExportFee: '', vandebronMonthly: '', vandebronBonus: 0,
   dynamicBuy: 30, dynamicSell: 4, dynamicMonthly: 8.50, dynamicBonus: 0,
   gridFee: 582.45, taxCredit: 628.69, upperTaxDiscount: 2.4442,
   switchDate: '2027-07-01',
@@ -73,6 +74,17 @@ function usage(s, upcomingKwh, jeepFraction) {
   };
 }
 
+export function hasVandebronOffer(s) {
+  return [s.vandebronBuy, s.vandebronCompensation, s.vandebronExportFee, s.vandebronMonthly].every(Number.isFinite);
+}
+
+export function readSharedMeterProfile(hash) {
+  const match = /^#meetprofiel=(\d{1,7}),(\d{1,7})$/.exec(hash);
+  if (!match) return null;
+  const [gridIn, gridOut] = match.slice(1).map(Number);
+  return gridIn <= 1000000 && gridOut <= 1000000 ? { profile: 'custom', gridIn, gridOut } : null;
+}
+
 export function calculateScenarios(s) {
   const fraction = daysFraction(s.switchDate);
   const contracts = [
@@ -81,6 +93,10 @@ export function calculateScenarios(s) {
     { id: 'dynamic', label: 'ANWB Energie · dynamisch', buy: s.dynamicBuy,
       sell: s.dynamicSell, monthly: s.dynamicMonthly, bonus: s.dynamicBonus },
   ];
+  if (hasVandebronOffer(s)) {
+    contracts.push({ id: 'vandebron', label: 'Vandebron · verlengaanbod', buy: s.vandebronBuy,
+      sell: s.vandebronCompensation - s.vandebronExportFee, monthly: s.vandebronMonthly, bonus: s.vandebronBonus });
+  }
 
   return vehicles.map(vehicle => {
     const reference = vehicle.id === 'jeep';

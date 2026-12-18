@@ -169,7 +169,7 @@ async function loadOverviewFeeds() {
 const solarButton = $('#solarDirect');
 const solarNote = $('#solarDirectNote');
 let browserWeatherRetryAt = Number(sessionStorage.getItem('thuis_solar_retry_at')) || 0;
-async function boot(){$('#greeting').textContent=welcomeText();const h=await api('/api/health');await loadConfig();demo=h.demo&&!config?.connected;if(location.hash==='#instellingen')showPage('instellingen');if(location.search.includes('homey=connected'))toast('Homey succesvol gekoppeld.');if(location.search.includes('homey_error'))toast(new URLSearchParams(location.search).get('homey_error'));await Promise.all([loadData(), loadSolarForecast(), loadOverviewFeeds()]);}
+async function boot(){$('#greeting').textContent=welcomeText();const h=await api('/api/health');await loadConfig();demo=h.demo&&!config?.connected;if(location.hash==='#instellingen')showPage('instellingen');if(location.hash==='#energiescenarios')showPage('scenario');if(location.search.includes('homey=connected'))toast('Homey succesvol gekoppeld.');if(location.search.includes('homey_error'))toast(new URLSearchParams(location.search).get('homey_error'));await Promise.all([loadData(), loadSolarForecast(), loadOverviewFeeds()]);}
 async function logout() {
   await api('/api/logout', { method: 'POST', body: '{}' });
   location.reload();
