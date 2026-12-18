@@ -86,7 +86,10 @@ export function parseHomeWizardCsv(source) {
     previous = { time, values: row.values };
   }
   if (!quarters.length) throw new Error('Geen aaneengesloten geldige kwartieren. Kies de 15-minutenexport van de P1-meter.');
-  return { quarters, start: first, end: last, expected: (last - first) / quarterMs, invalid, ambiguous };
+  const expected = (last - first) / quarterMs;
+  // HomeWizard includes both selected dates in a 365-day export.
+  if (expected > 366 * 96) throw new Error('Kies in HomeWizard een exportbereik van maximaal 365 dagen.');
+  return { quarters, start: first, end: last, expected, invalid, ambiguous };
 }
 
 function spotLookup(data, resolution) {

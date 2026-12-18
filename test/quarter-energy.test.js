@@ -92,3 +92,17 @@ test('prijsaanvragen gaan met begrensde UTC-datums naar de Nederlandse prijszone
     fetchImpl: async () => Response.json({ ...json, unit: 'ct/kWh' }),
   }), /Onverwacht prijsformaat/);
 });
+
+test('een jaarlijkse HomeWizard-export kan beide grensdatums bevatten', () => {
+  const meter = parse([
+    '2025-01-01T00:00Z,1,0,0,0',
+    '2025-01-01T00:15Z,2,0,0,0',
+    '2026-01-01T23:45Z,3,0,0,0',
+  ]);
+  assert.equal(meter.expected, 366 * 96 - 1);
+  assert.throws(() => parse([
+    '2025-01-01T00:00Z,1,0,0,0',
+    '2025-01-01T00:15Z,2,0,0,0',
+    '2026-01-02T00:15Z,3,0,0,0',
+  ]), /maximaal 365 dagen/);
+});

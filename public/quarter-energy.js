@@ -107,7 +107,6 @@ export function mountQuarterEnergy(panel) {
       if (file.size > metersMaxBytes) throw new Error('Kies een CSV van maximaal 10 MB.');
       const parsed = parseHomeWizardCsv(await file.text());
       if (current !== ticket) return;
-      if (parsed.expected > 365 * 96) throw new Error('Kies een meetperiode van maximaal 365 dagen.');
       meter = parsed;
       await loadPrices(current);
     } catch (error) {

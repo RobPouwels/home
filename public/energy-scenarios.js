@@ -264,7 +264,7 @@ export function addEnergyScenarioPage() {
         <input name="quarterTax" type="number" step=".001" min="0" max="200" value="10.65" required>
       </label>
       <label class="scenario-field">Btw op teruggeleverde beursprijs
-        <select name="quarterVatFactor"><option value="1.21">21%</option><option value="1">0%</option></select>
+        <select name="quarterVatFactor"><option value="1">0% · particulier of KOR</option><option value="1.21">21%</option></select>
       </label>
       <details class="quarter-dual">
         <summary>Dal- en normaaltarief per vast contract</summary>
