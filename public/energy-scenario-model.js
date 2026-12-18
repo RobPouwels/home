@@ -9,12 +9,23 @@ export const marketCases = {
   adverse: { buy: 35, sell: 2 },
 };
 
+export const vandebronFixedTerms = [
+  { id: 'vandebron', years: 1 },
+  { id: 'vandebronTwo', years: 2 },
+  { id: 'vandebronThree', years: 3 },
+];
+const blankFixedTerms = Object.fromEntries(vandebronFixedTerms.flatMap(({ id }) =>
+  ['Buy', 'Compensation', 'ExportFee', 'Monthly', 'Bonus'].map(field => [id + field, field === 'Bonus' ? 0 : '']),
+));
+
 export const defaults = {
   profile: 'homewizard',
   gridIn: profiles.homewizard.gridIn,
   gridOut: profiles.homewizard.gridOut,
   fixedBuy: 30.12, fixedCompensation: 8.05, fixedExportFee: 4.11, fixedMonthly: 10.99, fixedBonus: 0,
-  vandebronBuy: '', vandebronCompensation: '', vandebronExportFee: '', vandebronMonthly: '', vandebronBonus: 0,
+  ...blankFixedTerms,
+  vandebronDynamicFee: '', vandebronDynamicExportFee: '', vandebronDynamicMonthly: '', vandebronDynamicBonus: 0,
+  anwbPurchaseFee: 1.7,
   dynamicBuy: 30, dynamicSell: 4, dynamicMonthly: 8.50, dynamicBonus: 0,
   gridFee: 582.45, taxCredit: 628.69, upperTaxDiscount: 2.4442,
   switchDate: '2027-07-01',
@@ -74,10 +85,6 @@ function usage(s, upcomingKwh, jeepFraction) {
   };
 }
 
-export function hasVandebronOffer(s) {
-  return [s.vandebronBuy, s.vandebronCompensation, s.vandebronExportFee, s.vandebronMonthly].every(Number.isFinite);
-}
-
 export function readSharedMeterProfile(hash) {
   const match = /^#meetprofiel=(\d{1,7}),(\d{1,7})$/.exec(hash);
   if (!match) return null;
@@ -93,9 +100,20 @@ export function calculateScenarios(s) {
     { id: 'dynamic', label: 'ANWB Energie · dynamisch', buy: s.dynamicBuy,
       sell: s.dynamicSell, monthly: s.dynamicMonthly, bonus: s.dynamicBonus },
   ];
-  if (hasVandebronOffer(s)) {
-    contracts.push({ id: 'vandebron', label: 'Vandebron · verlengaanbod', buy: s.vandebronBuy,
-      sell: s.vandebronCompensation - s.vandebronExportFee, monthly: s.vandebronMonthly, bonus: s.vandebronBonus });
+  for (const { id, years } of vandebronFixedTerms) {
+    const [buy, compensation, fee, monthly] = ['Buy', 'Compensation', 'ExportFee', 'Monthly'].map(key => s[id + key]);
+    if ([buy, compensation, fee, monthly].every(Number.isFinite)) {
+      contracts.push({ id, label: 'Vandebron · ' + years + ' jaar vast', buy, sell: compensation - fee,
+        monthly, years, bonus: s[id + 'Bonus'] / years });
+    }
+  }
+  if ([s.vandebronDynamicFee, s.vandebronDynamicExportFee, s.vandebronDynamicMonthly].every(Number.isFinite)) {
+    contracts.push({
+      id: 'vandebronDynamic', label: 'Vandebron · dynamisch',
+      buy: s.dynamicBuy - s.anwbPurchaseFee + s.vandebronDynamicFee,
+      sell: s.dynamicSell - s.vandebronDynamicExportFee,
+      monthly: s.vandebronDynamicMonthly, bonus: s.vandebronDynamicBonus,
+    });
   }
 
   return vehicles.map(vehicle => {

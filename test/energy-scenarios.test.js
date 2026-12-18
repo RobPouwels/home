@@ -88,3 +88,20 @@ test('een meetprofiellink leest alleen geldige verbruikswaarden', () => {
   assert.equal(readSharedMeterProfile('#meetprofiel=1234,NaN'), null);
   assert.equal(readSharedMeterProfile('#meetprofiel=1234,9999999'), null);
 });
+
+test('ieder Vandebron-aanbod doet afzonderlijk mee met gedeelde marktprijs en jaarlijkse korting', () => {
+  const values = {
+    ...scenarioDefaults,
+    vandebronTwoBuy: 29, vandebronTwoCompensation: 8, vandebronTwoExportFee: 4, vandebronTwoMonthly: 10, vandebronTwoBonus: 240,
+    vandebronThreeBuy: 28, vandebronThreeCompensation: 7, vandebronThreeExportFee: 5, vandebronThreeMonthly: 9, vandebronThreeBonus: 300,
+    vandebronDynamicFee: 1.5, vandebronDynamicExportFee: 2, vandebronDynamicMonthly: 7,
+  };
+  const [reference] = calculateScenarios(values);
+  const byId = Object.fromEntries(reference.results.map(result => [result.id, result]));
+  assert.equal(reference.results.length, 5);
+  assert.equal(byId.vandebronTwo.bonus, 120);
+  assert.equal(byId.vandebronThree.bonus, 100);
+  assert.equal(byId.vandebronDynamic.buy.toFixed(2), '29.80');
+  assert.equal(byId.vandebronDynamic.sell, 2);
+  assert.equal(byId.vandebron, undefined);
+});

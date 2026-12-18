@@ -1,4 +1,4 @@
-import { calculateScenarios, defaults, marketCases, period, profiles, readSharedMeterProfile, replacementVehicles } from './energy-scenario-model.js';
+import { calculateScenarios, defaults, marketCases, period, profiles, readSharedMeterProfile, replacementVehicles, vandebronFixedTerms } from './energy-scenario-model.js';
 
 const storageKey = 'thuis_energy_scenarios_v1';
 const euros = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -20,18 +20,25 @@ const groups = [
     ['fixedMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
     ['fixedBonus', 'Welkomstkorting', '€/jaar'],
   ]],
-  ['Vandebron · persoonlijk verlengaanbod', [
-    ['vandebronBuy', 'Afname incl. btw en belasting', 'ct/kWh', '.01'],
-    ['vandebronCompensation', 'Terugleververgoeding', 'ct/kWh', '.01'],
-    ['vandebronExportFee', 'Terugleverkosten', 'ct/kWh', '.01'],
-    ['vandebronMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
-    ['vandebronBonus', 'Korting', '€/jaar'],
-  ], 'Vul de vier tarieven uit je aanbod voor het nieuwe contract in. Vul 0 in als een tarief nul is. Vandebron verschijnt zodra alle vier bekend zijn.'],
+  ...vandebronFixedTerms.map(({ id, years }) => ['Vandebron · ' + years + ' jaar vast', [
+    [id + 'Buy', 'Afname incl. btw en belasting', 'ct/kWh', '.01'],
+    [id + 'Compensation', 'Terugleververgoeding', 'ct/kWh', '.01'],
+    [id + 'ExportFee', 'Terugleverkosten', 'ct/kWh', '.01'],
+    [id + 'Monthly', 'Vaste leveringskosten', '€/maand', '.01'],
+    [id + 'Bonus', 'Eenmalige korting over de hele looptijd', '€'],
+  ], 'Vul de vier tarieven uit dit aanbod in. Vul 0 in als een tarief nul is. De vergelijking verdeelt een eenmalige korting over de looptijd.']),
+  ['Vandebron · dynamisch', [
+    ['vandebronDynamicFee', 'Inkoopopslag incl. btw', 'ct/kWh', '.01'],
+    ['vandebronDynamicExportFee', 'Inhouding op de beursprijs bij teruglevering', 'ct/kWh', '.01', -200],
+    ['vandebronDynamicMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
+    ['vandebronDynamicBonus', 'Korting eerste contractjaar', '€'],
+  ], 'Vul de drie tarieven uit het aanbod in. Beide dynamische contracten gebruiken hetzelfde marktprijsscenario. Een opslag ten gunste van teruglevering vul je als negatieve inhouding in.'],
   ['ANWB Energie · dynamisch', [
     ['dynamicBuy', 'Gemiddelde afname incl. btw en belasting', 'ct/kWh', '.01'],
     ['dynamicSell', 'Gemiddelde netto teruglevering', 'ct/kWh', '.01', -200],
     ['dynamicMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
     ['dynamicBonus', 'Welkomstkorting', '€/jaar'],
+    ['anwbPurchaseFee', 'Inkoopopslag in de ANWB-afnameprijs', 'ct/kWh', '.01'],
   ]],
   ['Auto en thuisladen', [
     ['switchDate', 'Geplande autowissel', 'date'],
@@ -72,7 +79,7 @@ function fieldMarkup([name, label, unit, step = '1', min = 0]) {
     ? `type="date" min="${period.start}" max="${period.end}"`
     : `type="number" step="${step}" min="${min}" max="${unit === '%' ? 100 : 1000000}"`;
   return `<label class="scenario-field"><span>${label}</span>
-    <span class="scenario-input"><input name="${name}" ${attrs} ${name.startsWith('vandebron') && name !== 'vandebronBonus' ? '' : 'required'}>
+    <span class="scenario-input"><input name="${name}" ${attrs} ${name.startsWith('vandebron') && !name.endsWith('Bonus') ? '' : 'required'}>
     ${unit === 'date' ? '' : `<span>${unit}</span>`}</span></label>`;
 }
 
@@ -92,7 +99,7 @@ function card(result, best) {
         ${row('Vaste leveringskosten', result.subscription)}
         ${row('Netbeheerkosten', result.gridFee)}
         ${row('Vermindering energiebelasting', -result.taxCredit)}
-        ${row('Welkomstkorting', -result.bonus)}
+        ${row(result.years > 1 ? 'Korting omgerekend per jaar' : 'Welkomstkorting', -result.bonus)}
         ${row('Ecotap-vergoeding', -result.chargingRebate)}
         ${row('Batterijkosten', result.batteryAnnualCost)}
         ${row('Autokosten buiten thuisladen', result.ownership)}
@@ -242,7 +249,7 @@ export function addEnergyScenarioPage() {
       <li>De Jeep loopt in de berekening tot 1 juli 2027. De Jeep-referentie trekt het huidige laadgedrag door over twaalf maanden, zodat je het effect van de autowissel ziet.</li>
       <li>De gemeten netafname en teruglevering bevatten het oude laadgedrag al. De berekening vervangt dat aandeel. Zonnestroom voor de auto kan de teruglevering verlagen. Warm water, overig verbruik en batterij gebruiken alleen het resterende jaaroverschot en vervangen maximaal de resterende netafname. Er is geen simulatie per kwartier.</li>
       <li>Netafname, teruglevering, thuisladen en het aandeel eigen zonnestroom zijn aanpasbare voorbeelden. Vul voor een eigen vergelijking je gemeten jaarcijfers en thuislaadgedrag in. Ecotap-vergoedingen, autokosten en extra maatregelen beginnen op € 0 of 0 kWh. Aankoop en restwaarde worden over de gekozen bezitstermijn verdeeld. Jaarlijkse autokosten worden naar gebruiksdagen toegerekend. Neem publiek laden desgewenst op bij overige autokosten.</li>
-      <li>Vattenfall gebruikt de tarieven uit de decembervergelijking. ANWB gebruikt invoerscenario’s voor gewogen gemiddelde prijzen, inclusief belastingen en opslagen bij afname. Netto teruglevering mag ook negatief zijn. Het persoonlijke Vandebron-verlengaanbod start leeg. Vul bij een dubbel tarief het gewogen gemiddelde van normaal en dal in op basis van je afname. Gebruik de oude salderings- en staffeltarieven alleen om de jaarafrekening te lezen. Welkomstkortingen staan op € 0 totdat je je persoonlijke aanbod invult.</li>
+      <li>Vattenfall gebruikt de tarieven uit de decembervergelijking. ANWB gebruikt invoerscenario’s voor gewogen gemiddelde prijzen, inclusief belastingen en opslagen bij afname. Netto teruglevering mag ook negatief zijn. De drie vaste Vandebron-aanbiedingen en het dynamische aanbod starten leeg. Meerjarige bedragen zijn een vergelijking op jaarbasis met dezelfde verbruiks- en belastingaannames. De berekening verdeelt een eenmalige korting over de aangeboden looptijd. Voor het dynamische aanbod wordt de ANWB-inkoopopslag vervangen door die van Vandebron. Netto teruglevering bij ANWB dient als beursprijs in hetzelfde scenario, waarop de Vandebron-inhouding wordt toegepast. Vul bij een dubbel tarief het gewogen gemiddelde van normaal en dal in op basis van je afname. Gebruik de oude salderings- en staffeltarieven alleen om de jaarafrekening te lezen. Welkomstkortingen staan op € 0 totdat je je persoonlijke aanbod invult.</li>
       <li>Netbeheer gebruikt het Liander-tarief voor een gebruikelijke bemeten aansluiting t/m 3 × 25 A als startwaarde. Belastingen en netbeheer volgen voor het hele contractjaar de 2027-waarden. De laatste maand valt in 2028. De berekening gebruikt dezelfde grens van 10.000 kWh voor de belastingschijf over twaalf maanden.</li>
     </ul>
     <p class="small">Bronnen voor startwaarden, december 2026</p>
