@@ -4,6 +4,10 @@ export const quarterMs = 15 * 60_000;
 const hourMs = 4 * quarterMs;
 const yearQuarters = 365 * 96;
 const quarterMarketStart = Date.parse('2025-10-01T00:00:00+02:00');
+const dutchMonth = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit',
+});
+
 
 const clock = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
@@ -110,7 +114,9 @@ function spotLookup(data, resolution) {
 export function calculateQuarterCosts(meter, priceData, settings, options) {
   const contracts = scenarioContracts(settings);
   const spot = spotLookup(priceData, options.resolution);
-  const rows = contracts.map(contract => ({ ...contract, purchase: 0, exportCredit: 0 }));
+  const rows = contracts.map(contract => ({ ...contract, purchase: 0, exportCredit: 0,
+    periodTopUp: 0, monthTopUp: 0 }));
+  const grossByContractAndMonth = new Map();
   let matched = 0;
   let gridIn = 0;
   let gridOut = 0;
@@ -120,12 +126,24 @@ export function calculateQuarterCosts(meter, priceData, settings, options) {
     matched++;
     gridIn += quarter.gridIn;
     gridOut += quarter.gridOut;
+    const month = options.applyMinimum && quarter.gridOut ? dutchMonth.format(quarter.time) : null;
     for (const row of rows) {
       if (row.id === 'dynamic' || row.id === 'vandebronDynamic') {
         const buyFee = row.id === 'dynamic' ? settings.anwbPurchaseFee : settings.vandebronDynamicFee;
         const sellFee = row.id === 'dynamic' ? 0 : settings.vandebronDynamicExportFee;
-        row.purchase += quarter.gridIn * (price * 1.21 / 10 + buyFee + options.tax) / 100;
-        row.exportCredit += quarter.gridOut * (price / 10 * options.exportVatFactor - sellFee) / 100;
+        const market = price / 10;
+        row.purchase += quarter.gridIn * (market * 1.21 + buyFee + options.tax) / 100;
+        const grossExport = quarter.gridOut * market * options.exportVatFactor / 100;
+        row.exportCredit += grossExport - quarter.gridOut * sellFee / 100;
+        if (month) {
+          const minimum = (market + buyFee / 1.21) / 2;
+          const adjustment = quarter.gridOut * Math.max(0, minimum - market) * options.exportVatFactor / 100;
+          row.periodTopUp += adjustment;
+          const key = row.id + ':' + month;
+          const bucket = grossByContractAndMonth.get(key) ?? { row, value: 0 };
+          bucket.value += grossExport + adjustment;
+          grossByContractAndMonth.set(key, bucket);
+        }
       } else {
         const prices = options.fixedRates?.[row.id];
         row.purchase += (prices ? quarter.inT1 * prices.dal + quarter.inT2 * prices.normaal : quarter.gridIn * row.buy) / 100;
@@ -133,14 +151,20 @@ export function calculateQuarterCosts(meter, priceData, settings, options) {
       }
     }
   }
+  for (const { row, value } of grossByContractAndMonth.values()) {
+    row.monthTopUp += Math.max(0, -value);
+  }
   const share = matched / yearQuarters;
   const taxAdjustment = Math.max(0, gridIn - 10000 * share) * settings.upperTaxDiscount / 100;
   for (const row of rows) {
+    row.minimumTopUp = row.periodTopUp + row.monthTopUp;
+    row.exportCredit += row.minimumTopUp;
     row.purchase -= taxAdjustment;
     row.subscription = 12 * row.monthly * share;
     row.netAndTaxCredit = (settings.gridFee - settings.taxCredit) * share;
     row.discount = row.bonus * share;
     row.total = row.purchase - row.exportCredit + row.subscription + row.netAndTaxCredit - row.discount;
+    row.totalWithoutMinimum = row.total + row.minimumTopUp;
   }
   return { rows, matched, gridIn, gridOut };
 }

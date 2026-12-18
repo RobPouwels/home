@@ -266,6 +266,7 @@ export function addEnergyScenarioPage() {
       <label class="scenario-field">Btw op teruggeleverde beursprijs
         <select name="quarterVatFactor"><option value="1">0% · particulier of KOR</option><option value="1.21">21%</option></select>
       </label>
+      <label class="quarter-dual"><input type="checkbox" name="quarterMinimum" checked> Wettelijke minimumvergoeding bij dynamisch meenemen</label>
       <details class="quarter-dual">
         <summary>Dal- en normaaltarief per vast contract</summary>
         <p class="small muted">Vul beide tarieven inclusief btw en energiebelasting in als T1 in je export dal en T2 normaal is. Anders gebruikt de berekening het afnametarief uit de contractinstellingen.</p>
@@ -280,9 +281,9 @@ export function addEnergyScenarioPage() {
       <ul class="muted small">
         <li>Het dashboard trekt opeenvolgende meterstanden van elkaar af. Afname en teruglevering blijven afzonderlijk. Gaten, dalende telwerken en onduidelijke dubbele tijdstippen blijven buiten de som. In de vergelijking tellen alleen kwartieren met geldige meterstanden én een prijs mee.</li>
         <li>De buitenliggende datums worden gebruikt om Nederlandse day-aheadprijzen op te halen. Bij een uurtarief na september 2025 gebruikt de berekening het gemiddelde van de vier beurskwartieren. Voor oktober 2025 was alleen de uurprijs beschikbaar. Negatieve beursprijzen tellen mee.</li>
-        <li>De tabel past je huidige contractaannames toe op historische meterstanden. De vaste kosten, energiekorting, belastinggrens en contractkorting worden naar rato berekend. Dit is een schatting zonder leveranciersspecifieke minimumvergoeding, maandcorrecties of toekomstige wijzigingen. Auto-, batterij- en andere simulaties staan in de jaarscenario’s hieronder.</li>
+        <li>De tabel past je huidige contractaannames toe op historische meterstanden. De vaste kosten, energiekorting, belastinggrens en contractkorting worden naar rato berekend. Bij dynamisch kan de berekening per tariefperiode aanvullen tot 50% van beursprijs plus inkoopvergoeding, exclusief btw en energiebelasting. Daarna wordt de bruto terugleververgoeding per Nederlandse kalendermaand zo nodig aangevuld tot nul. Terugleverkosten staan hier los van. De aanvulling volgt de gepubliceerde VvDE-rekenmethode. De precieze afrekening hangt af van je contract. Auto-, batterij- en andere simulaties staan in de jaarscenario’s hieronder.</li>
       </ul>
-      <p class="small">Bronnen: <a href="https://helpdesk.homewizard.com/nl/articles/6664029-hoe-exporteer-en-gebruik-ik-csv-data" target="_blank" rel="noreferrer">HomeWizard CSV-export</a> · <a href="https://api.energy-charts.info/" target="_blank" rel="noreferrer">Energy-Charts.info</a> · Nederlandse beursdata door <a href="https://www.smard.de/" target="_blank" rel="noreferrer">Bundesnetzagentur | SMARD.de</a> onder <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Prijzen omgerekend naar ct/kWh.</p>
+      <p class="small">Bronnen: <a href="https://helpdesk.homewizard.com/nl/articles/6664029-hoe-exporteer-en-gebruik-ik-csv-data" target="_blank" rel="noreferrer">HomeWizard CSV-export</a> · <a href="https://api.energy-charts.info/" target="_blank" rel="noreferrer">Energy-Charts.info</a> · Nederlandse beursdata door <a href="https://www.smard.de/" target="_blank" rel="noreferrer">Bundesnetzagentur | SMARD.de</a> onder <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Prijzen omgerekend naar ct/kWh. <a href="https://vvde.nl/dossiers/tarieven-vaste-kosten-en-heffingen/terugleververgoeding-vanaf-2027-toepassing-op-dynamische-contracten/" target="_blank" rel="noreferrer">VvDE-rekenmethode voor terugleverminimum</a>.</p>
     </details>
   </section>
   <div id="scenarioResults" class="scenario-results" aria-label="Vergelijking energiescenario’s"></div>

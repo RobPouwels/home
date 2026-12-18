@@ -47,7 +47,7 @@ export function mountQuarterEnergy(panel) {
     }
     const result = calculateQuarterCosts(meter, data, settings, {
       fixedRates, resolution: input.get('quarterResolution'), tax: Number(input.get('quarterTax')),
-      exportVatFactor: Number(input.get('quarterVatFactor')),
+      exportVatFactor: Number(input.get('quarterVatFactor')), applyMinimum: input.has('quarterMinimum'),
     });
     const missingMeter = meter.expected - meter.quarters.length;
     const missingPrice = meter.quarters.length - result.matched;
@@ -68,9 +68,9 @@ export function mountQuarterEnergy(panel) {
       <div class="quarter-table-wrap"><table class="quarter-table">
         <caption>Historische vergelijking met ingevulde contracttarieven</caption>
         <thead><tr><th scope="col">Contract</th><th scope="col">Afname</th><th scope="col">Netto teruglevering</th>
-        <th scope="col">Vaste posten en korting</th><th scope="col">Kosten over gekoppelde kwartieren</th></tr></thead>
+        <th scope="col">Aanvulling minimum</th><th scope="col">Vaste posten en korting</th><th scope="col">Kosten over gekoppelde kwartieren</th></tr></thead>
         <tbody>${rows.map(row => `<tr><th scope="row">${row.label}</th><td>${money.format(row.purchase)}</td>
-          <td>${money.format(row.exportCredit)}</td><td>${money.format(row.subscription + row.netAndTaxCredit - row.discount)}</td>
+          <td>${money.format(row.exportCredit)}</td><td>${row.id === 'dynamic' || row.id === 'vandebronDynamic' ? money.format(row.minimumTopUp) : '—'}</td><td>${money.format(row.subscription + row.netAndTaxCredit - row.discount)}</td>
           <td><strong>${money.format(row.total)}</strong></td></tr>`).join('')}</tbody>
       </table></div>`;
   }

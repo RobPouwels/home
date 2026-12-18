@@ -106,3 +106,36 @@ test('een jaarlijkse HomeWizard-export kan beide grensdatums bevatten', () => {
     '2026-01-02T00:15Z,3,0,0,0',
   ]), /maximaal 365 dagen/);
 });
+
+test('dynamisch minimum corrigeert negatieve uren en de Nederlandse kalendermaand vóór verkoopkosten', () => {
+  const meter = parse([
+    '2026-03-31 23:45,1,1,0,0',
+    '2026-04-01 00:00,1,1,1,0',
+    '2026-04-01 00:15,1,1,2,0',
+  ]);
+  const start = meter.quarters[0].time / 1000;
+  const prices = { unix_seconds: [start, start + 900], price: [-40, 100] };
+  const settings = { ...defaults, vandebronDynamicFee: 1.21, vandebronDynamicExportFee: 2,
+    vandebronDynamicMonthly: 7 };
+  const result = calculateQuarterCosts(meter, prices, settings, {
+    resolution: 'quarter', tax: 10.65, exportVatFactor: 1, applyMinimum: true,
+  });
+  const row = result.rows.find(row => row.id === 'vandebronDynamic');
+  assert.ok(Math.abs(row.periodTopUp - .025) < 1e-10);
+  assert.ok(Math.abs(row.monthTopUp - .015) < 1e-10);
+  assert.ok(Math.abs(row.exportCredit - .06) < 1e-10);
+  assert.ok(Math.abs(row.totalWithoutMinimum - row.total - .04) < 1e-10);
+  assert.equal(result.rows.find(row => row.id === 'fixed').minimumTopUp, 0);
+});
+
+test('dynamisch minimum mag op een negatief uur negatief blijven bij positieve maandvergoeding', () => {
+  const meter = parse([
+    '2026-05-01 12:00,0,0,0,0', '2026-05-01 12:15,0,0,1,0', '2026-05-01 12:30,0,0,2,0',
+  ]);
+  const start = meter.quarters[0].time / 1000;
+  const prices = { unix_seconds: [start, start + 900], price: [-40, 100] };
+  const row = calculateQuarterCosts(meter, prices, { ...defaults, anwbPurchaseFee: 1.21 },
+    { resolution: 'quarter', tax: 10.65, exportVatFactor: 1, applyMinimum: true }).rows.find(row => row.id === 'dynamic');
+  assert.ok(Math.abs(row.exportCredit - .085) < 1e-10);
+  assert.equal(row.monthTopUp, 0);
+});
