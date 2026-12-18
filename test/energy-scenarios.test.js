@@ -8,10 +8,10 @@ test('energiescenario’s vergelijken beide contracten en behouden de gemeten Je
     assert.equal(reference.energy.gridIn, profile.gridIn);
     assert.equal(reference.energy.gridOut, profile.gridOut);
     assert.equal(reference.results.length, 2);
-    assert.equal(newVehicles.flatMap(row => row.results).length, 4);
+    assert.equal(newVehicles.flatMap(row => row.results).length, 8);
     assert.equal(reference.energy.jeepKwh, 1500);
     assert.equal(reference.energy.newKwh, 0);
-    assert.ok(newVehicles[0].energy.newKwh > newVehicles[1].energy.newKwh);
+    assert.ok(newVehicles[0].energy.newKwh > newVehicles.at(-1).energy.newKwh);
   }
   const [reference] = calculateScenarios(scenarioDefaults);
   assert.ok(Math.abs(reference.results[0].utility - 1434.04) < .001);
@@ -50,4 +50,20 @@ test('energiescenario’s verwerken een negatieve terugleverprijs en weigeren on
   assert.equal(jeep.results[1].exportCredit, -160);
   const [invalid] = calculateScenarios({ ...scenarioDefaults, gridIn: 1 });
   assert.equal(invalid.energy, null);
+});
+
+test('Volvo EX30 en KONA hebben een eigen verbruik en prijs voor elk contract', () => {
+  const values = {
+    ...scenarioDefaults, switchDate: '2027-02-02', futureKm: 10000,
+    ex30Purchase: 30000, ex30Residual: 15000, ex30Running: 2500,
+    konaPurchase: 25000, konaResidual: 15000, konaRunning: 2000,
+  };
+  const vehicles = calculateScenarios(values);
+  const ex30 = vehicles.find(vehicle => vehicle.id === 'ex30');
+  const kona = vehicles.find(vehicle => vehicle.id === 'kona');
+  assert.equal(vehicles.length, 5);
+  assert.equal(ex30.energy.newKwh, 1900);
+  assert.equal(kona.energy.newKwh, 1700);
+  assert.deepEqual(ex30.results.map(result => result.ownership), [5500, 5500]);
+  assert.deepEqual(kona.results.map(result => result.ownership), [4000, 4000]);
 });

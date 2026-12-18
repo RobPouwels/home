@@ -1,4 +1,4 @@
-import { calculateScenarios, defaults, marketCases, period, profiles } from './energy-scenario-model.js';
+import { calculateScenarios, defaults, marketCases, period, profiles, replacementVehicles } from './energy-scenario-model.js';
 
 const storageKey = 'thuis_energy_scenarios_v1';
 const euros = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -28,11 +28,10 @@ const groups = [
   ]],
   ['Auto en thuisladen', [
     ['switchDate', 'Geplande autowissel', 'date'],
-    ['jeepKwh', 'Thuisladen Jeep Avenger', 'kWh/jaar'],
-    ['futureKm', 'Kilometers nieuwe EV, thuis geladen aandeel', 'km/jaar'],
+    ['jeepKwh', 'Thuisladen Jeep Avenger op jaarbasis', 'kWh/jaar'],
+    ['futureKm', 'Rijkilometers op thuis geladen stroom', 'km/jaar'],
     ['futureSolarShare', 'Gepland direct uit zonnepanelen, beide auto’s', '%'],
-    ['ioniqConsumption', 'IONIQ 6 vanaf de laadpaal', 'kWh/100 km', '.1'],
-    ['compactConsumption', 'Compacte EV vanaf de laadpaal', 'kWh/100 km', '.1'],
+    ...replacementVehicles.map(({ id, name }) => [id + 'Consumption', name + ' · gemeten aan de laadpaal', 'kWh/100 km', '.1', 1]),
     ['jeepRebate', 'Ecotap-vergoeding Jeep', 'ct/kWh', '.01'],
     ['jeepRebateShare', 'Thuisladen Jeep met vergoeding', '%'],
     ['futureRebate', 'Ecotap-vergoeding volgende auto', 'ct/kWh', '.01'],
@@ -52,12 +51,11 @@ const groups = [
   ]],
   ['Autokosten buiten thuisladen', [
     ['jeepRunning', 'Jeep, lease en overige kosten samen', '€/jaar'],
-    ['ioniqPurchase', 'IONIQ 6, aankoopprijs', '€'],
-    ['ioniqResidual', 'IONIQ 6, verwachte restwaarde', '€'],
-    ['ioniqRunning', 'IONIQ 6, verzekering, MRB, onderhoud en overige kosten', '€/jaar'],
-    ['compactPurchase', 'Compacte EV, aankoopprijs', '€'],
-    ['compactResidual', 'Compacte EV, verwachte restwaarde', '€'],
-    ['compactRunning', 'Compacte EV, verzekering, MRB, onderhoud en overige kosten', '€/jaar'],
+    ...replacementVehicles.flatMap(({ id, name }) => [
+      [id + 'Purchase', name + ' · aankoopprijs', '€'],
+      [id + 'Residual', name + ' · verwachte restwaarde', '€'],
+      [id + 'Running', name + ' · verzekering, MRB, onderhoud en overige kosten', '€/jaar'],
+    ]),
     ['ownershipYears', 'Afschrijven over', 'jaar', '.1', 1],
   ]],
 ];
@@ -150,8 +148,9 @@ export function mountEnergyScenarios(page) {
     }
     const s = Object.fromEntries([...new FormData(form)].map(([name, value]) =>
       [name, name === 'profile' || name === 'switchDate' ? value : Number(value)]));
-    if (s.ioniqResidual > s.ioniqPurchase || s.compactResidual > s.compactPurchase) {
-      status.textContent = 'De restwaarde moet lager zijn dan of gelijk zijn aan de aankoopprijs. De bedragen hieronder horen nog bij de vorige geldige invoer.';
+    const invalidVehicle = replacementVehicles.find(({ id }) => s[id + 'Residual'] > s[id + 'Purchase']);
+    if (invalidVehicle) {
+      status.textContent = invalidVehicle.name + ' · De restwaarde mag hoogstens gelijk zijn aan de aankoopprijs. De bedragen hieronder horen bij de vorige geldige invoer.';
       return;
     }
     const preset = Object.entries(marketCases).find(([, values]) =>
@@ -218,6 +217,16 @@ export function addEnergyScenarioPage() {
     <div class="scenario-groups" id="scenarioInputs"></div>
     <p class="small" id="scenarioStatus" role="status"></p>
   </form>
+  <details class="panel scenario-method">
+    <summary>Autogegevens controleren</summary>
+    <ul>
+      <li><strong>Jeep Avenger Electric 54 kWh</strong> · 15,5–16,0 kWh/100 km volgens <a href="https://www.jeep.nl/nieuwe-jeep-avenger/elektrisch/engine-modal" target="_blank" rel="noreferrer">Jeep (WLTP)</a>. Het veld voor de Jeep vraagt om thuis geladen kWh op jaarbasis. Gebruik je Ecotap-totaal over twaalf maanden, of reken je geregistreerde periode om naar één jaar. De wisseldatum bepaalt welk deel wordt meegerekend.</li>
+      <li><strong>IONIQ 6 RWD 77,4 kWh</strong> · 14,3 (18 inch) of 16,0 (20 inch) volgens <a href="https://dmassets.hyundai.com/is/content/hyundaiautoever/hyundai-ioniq-6-my23-preislistepdf#page=12" target="_blank" rel="noreferrer">Hyundai (WLTP)</a>. Rekenwaarde 17 kWh/100 km.</li>
+      <li><strong>Volvo EX30 Single Motor Extended Range 69 kWh</strong> · 17,0–17,2 kWh/100 km volgens de <a href="https://a.storyblok.com/f/325761/x/6973cb02cb/van-mossel-volvo-ex30-1-januari-2026.pdf#page=3" target="_blank" rel="noreferrer">Volvo-prijslijst (WLTP)</a>. Rekenwaarde 19 kWh/100 km.</li>
+      <li><strong>Hyundai KONA Electric 65,4 kWh</strong> · 14,7–16,6 kWh/100 km volgens <a href="https://www.hyundai.news/newsroom/dam/eu/models/20230907_kona_electric_driving_experience/hyundai-kona-electric-technical-data-0923.pdf" target="_blank" rel="noreferrer">Hyundai (WLTP)</a>. Rekenwaarde 17 kWh/100 km.</li>
+      <li>De rekenwaarden zijn aanpasbare schattingen voor het verbruik aan de laadpaal. Vul alleen de kilometers in die je op thuis geladen stroom rijdt. Neem publiek laden en snelladen eventueel op bij de overige jaarlijkse autokosten.</li>
+    </ul>
+  </details>
   <div id="scenarioResults" class="scenario-results" aria-label="Vergelijking energiescenario’s"></div>
   <details class="panel scenario-method">
     <summary>Uitgangspunten en bronnen</summary>

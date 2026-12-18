@@ -18,20 +18,28 @@ export const defaults = {
   gridFee: 582.45, taxCredit: 628.69, upperTaxDiscount: 2.4442,
   switchDate: '2027-07-01',
   historicalEvKwh: 1500, historicalSolarShare: 30, jeepKwh: 1500, futureSolarShare: 30,
-  futureKm: 12000, ioniqConsumption: 17, compactConsumption: 15,
+  futureKm: 12000, ioniqConsumption: 17, ex30Consumption: 19, konaConsumption: 17, compactConsumption: 15,
   jeepRebate: 0, jeepRebateShare: 100, futureRebate: 0, futureRebateShare: 0,
   jeepRunning: 0,
   ioniqPurchase: 0, ioniqResidual: 0, ioniqRunning: 0,
+  ex30Purchase: 0, ex30Residual: 0, ex30Running: 0,
+  konaPurchase: 0, konaResidual: 0, konaRunning: 0,
   compactPurchase: 0, compactResidual: 0, compactRunning: 0, ownershipYears: 5,
   hotWaterShift: 0, otherShift: 0, batteryOutput: 0, batteryEfficiency: 90, batteryAnnualCost: 0,
 };
 
 export const period = { start: '2027-02-02', end: '2028-02-02' };
 
+export const replacementVehicles = [
+  { id: 'ioniq', name: 'IONIQ 6 RWD 77,4 kWh' },
+  { id: 'ex30', name: 'Volvo EX30 Single Motor Extended Range' },
+  { id: 'kona', name: 'Hyundai KONA Electric 65,4 kWh' },
+  { id: 'compact', name: 'Compacte EV naar keuze' },
+];
+
 const vehicles = [
   { id: 'jeep', label: 'Jeep Avenger als referentie' },
-  { id: 'ioniq', label: 'Jong gebruikte IONIQ 6' },
-  { id: 'compact', label: 'Jong gebruikte compacte EV' },
+  ...replacementVehicles.map(({ id, name }) => ({ id, label: name })),
 ];
 
 function daysFraction(switchDate) {
