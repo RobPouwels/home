@@ -528,3 +528,24 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .quarter-table th, .quarter-table td { border-bottom: 1px solid var(--line); padding: 8px; text-align: right; }
 .quarter-table th:first-child { text-align: left; }
 .quarter-table td { white-space: nowrap; }
+
+.auto-list, .auto-fields { display: grid; gap: 12px; }
+.auto-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); align-items: start; }
+.auto-form { margin-bottom: 16px; }
+.auto-card h2, .auto-form h2 { font-size: 1.1rem; margin: 0 0 8px; overflow-wrap: anywhere; }
+.auto-price { font-size: 1.5rem; }
+.auto-price:empty, .auto-specs:empty, .auto-form .error:empty, #autoStatus:empty { display: none; }
+.auto-specs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); }
+.auto-specs dd, .auto-notes { overflow-wrap: anywhere; }
+.auto-notes { white-space: pre-wrap; line-height: 1.55; }
+.auto-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.auto-field-wide { grid-column: 1 / -1; }
+.auto-field-wide textarea { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 9px; font: inherit; resize: vertical; }
+.auto-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.auto-actions a { display: inline-flex; align-items: center; text-decoration: none; }
+@media (max-width: 820px) {
+  .mobile-nav { grid-template-columns: repeat(8, minmax(48px, 1fr)); justify-content: start; overflow-x: auto; }
+}
+@media (max-width: 420px) {
+  .auto-fields { grid-template-columns: minmax(0, 1fr); }
+}

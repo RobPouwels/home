@@ -4,6 +4,7 @@ import { forecastDateKey, solarDays, solarHours, weatherRetryAt, weatherUrl } fr
 import { currentPower, isGridMeter, isPowerLogFor, todayPowerPoints } from './energy-overview.js';
 import { energyChart, historyPoints } from './energy-charts.js';
 import { addEnergyScenarioPage } from './energy-scenarios.js';
+import { addAutoShortlistPage } from './auto-shortlist.js';
 
 const $=s=>document.querySelector(s);const $$=s=>[...document.querySelectorAll(s)];let demo=true,live=false,data=null,config=null,stale=false;const favDevices=JSON.parse(localStorage.getItem('thuis_fav_devices')||'["d1","d2","d3"]');const favFlows=JSON.parse(localStorage.getItem('thuis_fav_flows')||'["f1","f2"]');
 const icons={light:'☼',socket:'⏻',sensor:'◉',other:'⌂'};function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2600)}
@@ -23,7 +24,7 @@ function showPage(p){$$('.page').forEach(x=>x.classList.toggle('active',x.id===`
   button.classList.toggle('active', current);
   if (current) button.setAttribute('aria-current', 'page');
   else button.removeAttribute('aria-current');
-});$('#pageName').textContent=({overzicht:'Overzicht',apparaten:'Apparaten',flows:'Flows',energie:'Energie',scenario:'Energiescenario’s',cameras:'Camera’s',bespaartips:'Bespaartips',informatie:'Handleiding & roadmap',instellingen:'Instellingen'})[p]||p;}
+});$('#pageName').textContent=({overzicht:'Overzicht',apparaten:'Apparaten',flows:'Flows',energie:'Energie',scenario:'Energiescenario’s',autos:'Auto’s',cameras:'Camera’s',bespaartips:'Bespaartips',informatie:'Handleiding & roadmap',instellingen:'Instellingen'})[p]||p;}
 function getCap(d,c){return d.capabilitiesObj?.[c]?.value??d.capabilitiesObj?.[c]??null}function isOn(d){return Boolean(getCap(d,'onoff'))}function roomName(d){return data?.zones?.find(z=>z.id===d.zone||z.id===d.zoneId)?.name||d.zoneName||'Onbekende kamer'}
 function deviceCard(d){const canOn=d.capabilities?.includes('onoff'),canDim=d.capabilities?.includes('dim');const on=isOn(d);return `<article class="device-card"><div class="device-top"><div class="device-icon">${icons[d.class]||icons.other}</div><div style="min-width:0"><div class="device-name">${esc(d.name)}</div><div class="device-room">${esc(roomName(d))}</div></div><button class="fav-star ${favDevices.includes(d.id)?'selected':''}" data-fav-device="${d.id}" title="Favoriet">★</button><span class="device-state ${on?'':'off'}">${canOn?(on?'Aan':'Uit'):'Beschikbaar'}</span></div><div class="device-controls">${canDim?`<input class="dim-control" aria-label="Dimmen ${esc(d.name)}" type="range" min="0" max="1" step=".01" value="${getCap(d,'dim')??0}" data-dim="${d.id}" ${!live&&!demo?'disabled':''}>`:canOn?`<span class="control-hint">${on?'Ingeschakeld':'Uitgeschakeld'}</span>`:`<span class="control-hint">Alleen uitlezen</span>`}${canOn?`<button class="switch ${on?'on':''}" aria-label="Schakel ${esc(d.name)}" aria-pressed="${on}" data-toggle="${d.id}" ${!live&&!demo?'disabled':''}></button>`:''}</div></article>`}
 function flowRow(f){return `<div class="flow-row"><span class="flow-symbol">⌁</span><div><b>${esc(f.name)}</b><small>${f.advanced?'Advanced Flow':'Gewone Flow'}</small></div><button class="fav-star ${favFlows.includes(f.id)?'selected':''}" data-fav-flow="${f.id}" title="Favoriet">★</button><button data-flow="${f.id}">Start →</button></div>`}
@@ -169,7 +170,7 @@ async function loadOverviewFeeds() {
 const solarButton = $('#solarDirect');
 const solarNote = $('#solarDirectNote');
 let browserWeatherRetryAt = Number(sessionStorage.getItem('thuis_solar_retry_at')) || 0;
-async function boot(){$('#greeting').textContent=welcomeText();const h=await api('/api/health');await loadConfig();demo=h.demo&&!config?.connected;if(location.hash==='#instellingen')showPage('instellingen');if(location.hash==='#energiescenarios')showPage('scenario');if(location.search.includes('homey=connected'))toast('Homey succesvol gekoppeld.');if(location.search.includes('homey_error'))toast(new URLSearchParams(location.search).get('homey_error'));await Promise.all([loadData(), loadSolarForecast(), loadOverviewFeeds()]);}
+async function boot(){$('#greeting').textContent=welcomeText();const h=await api('/api/health');await loadConfig();demo=h.demo&&!config?.connected;if(location.hash==='#instellingen')showPage('instellingen');if(location.hash==='#energiescenarios')showPage('scenario');if(location.hash==='#autos')showPage('autos');if(location.search.includes('homey=connected'))toast('Homey succesvol gekoppeld.');if(location.search.includes('homey_error'))toast(new URLSearchParams(location.search).get('homey_error'));await Promise.all([loadData(), loadSolarForecast(), loadOverviewFeeds()]);}
 async function logout() {
   await api('/api/logout', { method: 'POST', body: '{}' });
   location.reload();
@@ -177,6 +178,7 @@ async function logout() {
 $('#logout').onclick = logout;
 $('#mobileLogout').onclick = logout;$('#refresh').onclick=()=>Promise.all([loadData(), loadSolarForecast(), loadOverviewFeeds()]);$('#copyRedirect').onclick=async()=>{await navigator.clipboard.writeText($('#redirectUrl').textContent);toast('Redirect-URL gekopieerd.');};$('#connectHomey').onclick=()=>location.href='/api/homey/connect';$('#disconnectHomey').onclick=async()=>{if(confirm('Homey-koppeling verbreken?')){showChargeAdvice(null);await api('/api/homey/disconnect',{method:'POST',body:'{}'});await loadConfig();demo=true;await loadData();toast('Homey-koppeling verbroken.');}};
 addEnergyScenarioPage();
+addAutoShortlistPage();
 $$('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));$$('[data-goto]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.goto)));$('#deviceSearch').addEventListener('input',filterDevices);$('#roomFilter').addEventListener('change',filterDevices);function filterDevices(){const q=$('#deviceSearch').value.toLowerCase(),room=$('#roomFilter').value;$('#allDevices').innerHTML=data.devices.filter(d=>(d.name.toLowerCase().includes(q)||roomName(d).toLowerCase().includes(q))&&(room==='all'||d.zone===room||d.zoneId===room)).map(deviceCard).join('');bindControls();}
 (async()=>{try{await api('/api/health');await api('/api/session');$('#login').classList.add('hidden');$('#app').classList.remove('hidden');await boot();}catch{$('#login').classList.remove('hidden');}})();
 
