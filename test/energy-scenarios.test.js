@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateScenarios, defaults as scenarioDefaults, profiles as scenarioProfiles } from '../public/energy-scenario-model.js';
+
+test('energiescenario’s vergelijken beide contracten en behouden de gemeten Jeep-referentie', () => {
+  for (const profile of Object.values(scenarioProfiles)) {
+    const [reference, ...newVehicles] = calculateScenarios({ ...scenarioDefaults, ...profile });
+    assert.equal(reference.energy.gridIn, profile.gridIn);
+    assert.equal(reference.energy.gridOut, profile.gridOut);
+    assert.equal(reference.results.length, 2);
+    assert.equal(newVehicles.flatMap(row => row.results).length, 4);
+    assert.equal(reference.energy.jeepKwh, 1500);
+    assert.equal(reference.energy.newKwh, 0);
+    assert.ok(newVehicles[0].energy.newKwh > newVehicles[1].energy.newKwh);
+  }
+  const [reference] = calculateScenarios(scenarioDefaults);
+  assert.ok(Math.abs(reference.results[0].utility - 1434.04) < .001);
+  assert.ok(Math.abs(reference.results[1].utility - 1395.76) < .001);
+});
+
+test('energiescenario’s rekenen autowissel, afschrijving en Ecotap per gebruiksperiode', () => {
+  const values = {
+    ...scenarioDefaults, switchDate: '2027-02-02', futureKm: 10000, ioniqConsumption: 17,
+    futureRebate: 25, futureRebateShare: 80, ioniqPurchase: 30000, ioniqResidual: 15000,
+    ioniqRunning: 2000, ownershipYears: 5, jeepRebate: 10, jeepRunning: 1200,
+  };
+  const [jeep, ioniq] = calculateScenarios(values);
+  assert.equal(ioniq.energy.jeepKwh, 0);
+  assert.equal(ioniq.energy.newKwh, 1700);
+  assert.equal(ioniq.results[0].chargingRebate, 340);
+  assert.equal(ioniq.results[0].ownership, 5000);
+  assert.equal(jeep.results[0].ownership, 1200);
+  assert.equal(jeep.results[0].chargingRebate, 150);
+});
+
+test('energiescenario’s tellen zonnestroom en batterijverlies één keer en begrenzen verschuiving', () => {
+  const [jeep] = calculateScenarios({
+    ...scenarioDefaults, gridIn: 1100, gridOut: 500, historicalEvKwh: 0, jeepKwh: 0,
+    hotWaterShift: 100, otherShift: 50, batteryOutput: 500, batteryEfficiency: 80,
+  });
+  assert.equal(jeep.energy.hotWaterShift, 100);
+  assert.equal(jeep.energy.otherShift, 50);
+  assert.equal(jeep.energy.batteryOutput, 280);
+  assert.equal(jeep.energy.gridIn, 670);
+  assert.equal(jeep.energy.gridOut, 0);
+});
+
+test('energiescenario’s verwerken een negatieve terugleverprijs en weigeren onmogelijke EV-volumes', () => {
+  const [jeep] = calculateScenarios({ ...scenarioDefaults, dynamicSell: -4 });
+  assert.equal(jeep.results[1].exportCredit, -160);
+  const [invalid] = calculateScenarios({ ...scenarioDefaults, gridIn: 1 });
+  assert.equal(invalid.energy, null);
+});

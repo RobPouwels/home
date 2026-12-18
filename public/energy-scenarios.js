@@ -1,0 +1,252 @@
+import { calculateScenarios, defaults, marketCases, period, profiles } from './energy-scenario-model.js';
+
+const storageKey = 'thuis_energy_scenarios_v1';
+const euros = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+const kwh = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 0 });
+const money = value => euros.format(Math.abs(value) < .5 ? 0 : value);
+const amount = value => kwh.format(value) + ' kWh';
+
+const groups = [
+  ['Meetprofiel', [
+    ['gridIn', 'Netafname', 'kWh/jaar'],
+    ['gridOut', 'Teruglevering', 'kWh/jaar'],
+    ['historicalEvKwh', 'Thuisladen in meetprofiel', 'kWh/jaar'],
+    ['historicalSolarShare', 'Daarvan direct uit zonnepanelen', '%'],
+  ]],
+  ['Vattenfall · 1 jaar vast', [
+    ['fixedBuy', 'Afname incl. btw en belasting', 'ct/kWh', '.01'],
+    ['fixedCompensation', 'Terugleververgoeding', 'ct/kWh', '.01'],
+    ['fixedExportFee', 'Terugleverkosten', 'ct/kWh', '.01'],
+    ['fixedMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
+    ['fixedBonus', 'Welkomstkorting', '€/jaar'],
+  ]],
+  ['ANWB Energie · dynamisch', [
+    ['dynamicBuy', 'Gemiddelde afname incl. btw en belasting', 'ct/kWh', '.01'],
+    ['dynamicSell', 'Gemiddelde netto teruglevering', 'ct/kWh', '.01', -200],
+    ['dynamicMonthly', 'Vaste leveringskosten', '€/maand', '.01'],
+    ['dynamicBonus', 'Welkomstkorting', '€/jaar'],
+  ]],
+  ['Auto en thuisladen', [
+    ['switchDate', 'Geplande autowissel', 'date'],
+    ['jeepKwh', 'Thuisladen Jeep Avenger', 'kWh/jaar'],
+    ['futureKm', 'Kilometers nieuwe EV, thuis geladen aandeel', 'km/jaar'],
+    ['futureSolarShare', 'Gepland direct uit zonnepanelen, beide auto’s', '%'],
+    ['ioniqConsumption', 'IONIQ 6 vanaf de laadpaal', 'kWh/100 km', '.1'],
+    ['compactConsumption', 'Compacte EV vanaf de laadpaal', 'kWh/100 km', '.1'],
+    ['jeepRebate', 'Ecotap-vergoeding Jeep', 'ct/kWh', '.01'],
+    ['jeepRebateShare', 'Thuisladen Jeep met vergoeding', '%'],
+    ['futureRebate', 'Ecotap-vergoeding volgende auto', 'ct/kWh', '.01'],
+    ['futureRebateShare', 'Thuisladen volgende auto met vergoeding', '%'],
+  ]],
+  ['Warmtepomp, zonnestroom en batterij', [
+    ['hotWaterShift', 'Warm water verschuiven naar zonnestroom', 'kWh/jaar'],
+    ['otherShift', 'Overig verbruik verschuiven naar zonnestroom', 'kWh/jaar'],
+    ['batteryOutput', 'Netafname vervangen door opgeslagen zonnestroom', 'kWh/jaar'],
+    ['batteryEfficiency', 'Rendement laden en ontladen samen', '%', '1', 1],
+    ['batteryAnnualCost', 'Batterij, afschrijving en overige kosten', '€/jaar'],
+  ]],
+  ['Netbeheer en energiebelasting', [
+    ['gridFee', 'Netbeheerkosten', '€/jaar', '.01'],
+    ['taxCredit', 'Vermindering energiebelasting', '€/jaar', '.01'],
+    ['upperTaxDiscount', 'Lager belastingtarief boven 10.000 kWh, verschil', 'ct/kWh', '.0001'],
+  ]],
+  ['Autokosten buiten thuisladen', [
+    ['jeepRunning', 'Jeep, lease en overige kosten samen', '€/jaar'],
+    ['ioniqPurchase', 'IONIQ 6, aankoopprijs', '€'],
+    ['ioniqResidual', 'IONIQ 6, verwachte restwaarde', '€'],
+    ['ioniqRunning', 'IONIQ 6, verzekering, MRB, onderhoud en overige kosten', '€/jaar'],
+    ['compactPurchase', 'Compacte EV, aankoopprijs', '€'],
+    ['compactResidual', 'Compacte EV, verwachte restwaarde', '€'],
+    ['compactRunning', 'Compacte EV, verzekering, MRB, onderhoud en overige kosten', '€/jaar'],
+    ['ownershipYears', 'Afschrijven over', 'jaar', '.1', 1],
+  ]],
+];
+
+function fieldMarkup([name, label, unit, step = '1', min = 0]) {
+  const attrs = unit === 'date'
+    ? `type="date" min="${period.start}" max="${period.end}"`
+    : `type="number" step="${step}" min="${min}" max="${unit === '%' ? 100 : 1000000}"`;
+  return `<label class="scenario-field"><span>${label}</span>
+    <span class="scenario-input"><input name="${name}" ${attrs} required>
+    ${unit === 'date' ? '' : `<span>${unit}</span>`}</span></label>`;
+}
+
+function card(result, best) {
+  const winner = best ? '<span class="scenario-best">Goedkoper voor deze auto</span>' : '';
+  const row = (label, value) => `<div><dt>${label}</dt><dd>${money(value)}</dd></div>`;
+  return `<article class="scenario-card${best ? ' scenario-card-best' : ''}">
+    <div class="scenario-card-head"><h4>${result.label}</h4>${winner}</div>
+    <div class="scenario-cost"><strong>${money(result.energyTotal)}</strong><span>energie per contractjaar</span></div>
+    <p class="scenario-utility">Stroomrekening ${money(result.utility)} · gemiddeld ${money(result.utility / 12)}/mnd</p>
+    ${result.ownership ? `<p class="scenario-utility"><strong>${money(result.total)}</strong> inclusief ingevulde autokosten</p>` : ''}
+    <details>
+      <summary>Kostenopbouw</summary>
+      <dl class="scenario-breakdown">
+        ${row('Afname van het net', result.purchase)}
+        ${row('Netto teruglevering', -result.exportCredit)}
+        ${row('Vaste leveringskosten', result.subscription)}
+        ${row('Netbeheerkosten', result.gridFee)}
+        ${row('Vermindering energiebelasting', -result.taxCredit)}
+        ${row('Welkomstkorting', -result.bonus)}
+        ${row('Ecotap-vergoeding', -result.chargingRebate)}
+        ${row('Batterijkosten', result.batteryAnnualCost)}
+        ${row('Autokosten buiten thuisladen', result.ownership)}
+        ${row('Totaal met ingevulde autokosten', result.total)}
+      </dl>
+    </details>
+  </article>`;
+}
+
+function vehicleRow(s, item) {
+  const { energy, results } = item;
+  if (!energy) return `<section class="panel scenario-vehicle">
+    <h3>${item.label}</h3><p>De ingevulde EV-afname of zonnestroom past niet binnen het gekozen meetprofiel. Controleer het thuisladen en het aandeel zonnestroom.</p></section>`;
+  const delta = Math.round(results[1].energyTotal) - Math.round(results[0].energyTotal);
+  const difference = delta
+    ? `${delta > 0 ? 'Vast' : 'Dynamisch'} scheelt ${money(Math.abs(delta))} per jaar`
+    : 'Beide contracten komen gelijk uit';
+  const stats = [
+    ['Netafname', amount(energy.gridIn)],
+    ['Teruglevering', amount(energy.gridOut)],
+    ['Thuisladen', amount(energy.jeepKwh + energy.newKwh)],
+    ['Directe zonnestroom naar EV', amount(energy.directSolar)],
+  ];
+  if (s.hotWaterShift || s.otherShift) stats.push(['Verschoven naar zon', amount(energy.hotWaterShift + energy.otherShift)]);
+  if (s.batteryOutput) stats.push(['Uit batterij gebruikt', amount(energy.batteryOutput)]);
+  const ownershipKnown = item.id === 'jeep' ? s.jeepRunning > 0 : s[item.id + 'Purchase'] > 0;
+  return `<section class="panel scenario-vehicle">
+    <div class="scenario-vehicle-head"><h3>${item.label}</h3><span>${difference}</span></div>
+    <dl class="scenario-stats">${stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    <div class="scenario-card-grid">${results.map((result, index) => card(
+      { ...result, gridFee: s.gridFee, taxCredit: s.taxCredit, batteryAnnualCost: s.batteryAnnualCost },
+      (index === 0 && delta > 0) || (index === 1 && delta < 0),
+    )).join('')}</div>
+    ${ownershipKnown ? '' : '<p class="muted small scenario-owner-note">Vul autokosten in voor een vergelijking inclusief bezit.</p>'}
+  </section>`;
+}
+
+export function mountEnergyScenarios(page) {
+  const form = page.querySelector('form');
+  const results = page.querySelector('#scenarioResults');
+  const status = page.querySelector('#scenarioStatus');
+  const market = page.querySelector('#scenarioMarket');
+  const inputs = page.querySelector('#scenarioInputs');
+  inputs.innerHTML = groups.map(([title, fields]) => `<details class="scenario-group">
+    <summary>${title}</summary><div class="scenario-fields">${fields.map(fieldMarkup).join('')}</div>
+    </details>`).join('');
+
+  function restore(values) {
+    for (const [name, fallback] of Object.entries(defaults)) {
+      const field = form.elements.namedItem(name);
+      field.value = values?.[name] ?? fallback;
+      if (!field.value || !field.validity.valid) field.value = fallback;
+    }
+  }
+
+  function render() {
+    if (!form.checkValidity()) {
+      status.textContent = 'Controleer de invoer. De bedragen hieronder horen nog bij de vorige geldige invoer.';
+      return;
+    }
+    const s = Object.fromEntries([...new FormData(form)].map(([name, value]) =>
+      [name, name === 'profile' || name === 'switchDate' ? value : Number(value)]));
+    if (s.ioniqResidual > s.ioniqPurchase || s.compactResidual > s.compactPurchase) {
+      status.textContent = 'De restwaarde moet lager zijn dan of gelijk zijn aan de aankoopprijs. De bedragen hieronder horen nog bij de vorige geldige invoer.';
+      return;
+    }
+    const preset = Object.entries(marketCases).find(([, values]) =>
+      values.buy === s.dynamicBuy && values.sell === s.dynamicSell);
+    market.value = preset?.[0] ?? 'custom';
+    results.innerHTML = calculateScenarios(s).map(item => vehicleRow(s, item)).join('');
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(s));
+      status.textContent = '';
+    } catch {
+      status.textContent = 'Je kunt doorrekenen. Deze browser kan je invoer momenteel niet bewaren.';
+    }
+  }
+
+  let stored;
+  try { stored = JSON.parse(localStorage.getItem(storageKey)); } catch {}
+  restore(stored);
+  form.addEventListener('submit', event => event.preventDefault());
+  form.addEventListener('input', event => {
+    const { name, value } = event.target;
+    if (name === 'profile' && profiles[value]) {
+      form.elements.gridIn.value = profiles[value].gridIn;
+      form.elements.gridOut.value = profiles[value].gridOut;
+    }
+    if (name === 'gridIn' || name === 'gridOut') form.elements.profile.value = 'custom';
+    if (event.target === market && marketCases[value]) {
+      form.elements.dynamicBuy.value = marketCases[value].buy;
+      form.elements.dynamicSell.value = marketCases[value].sell;
+    }
+    render();
+  });
+  page.querySelector('#scenarioReset').addEventListener('click', () => {
+    restore();
+    render();
+  });
+  render();
+}
+
+export function addEnergyScenarioPage() {
+  const page = document.createElement('section');
+  page.className = 'page';
+  page.id = 'page-scenario';
+  page.setAttribute('aria-labelledby', 'scenarioTitle');
+  page.innerHTML = `<div class="page-intro scenario-intro">
+    <h1 id="scenarioTitle">Energiescenario’s</h1>
+    <p class="muted">Vergelijk vast en dynamisch voor 2 februari 2027 t/m 1 februari 2028. Bereken het effect van zonnepanelen, een warmtepomp en thuisladen.</p>
+  </div>
+  <form class="panel scenario-form">
+    <div class="scenario-form-head">
+      <label class="scenario-field">Meetprofiel<select name="profile" id="scenarioProfile">
+        <option value="homewizard">Voorbeeld · 5.000 / 4.000 kWh</option>
+        <option value="vandebron">Voorbeeld · 8.500 / 7.000 kWh</option>
+        <option value="custom">Zelf ingevuld meetprofiel</option>
+      </select></label>
+      <label class="scenario-field">Dynamische prijzen<select id="scenarioMarket">
+        <option value="favorable">Gunstig · 25 ct afname / 6 ct terug</option>
+        <option value="middle">Midden · 30 ct afname / 4 ct terug</option>
+        <option value="adverse">Ongunstig · 35 ct afname / 2 ct terug</option>
+        <option value="custom" disabled>Zelf ingevulde tarieven</option>
+      </select></label>
+      <button class="secondary" type="button" id="scenarioReset">Herstel standaardwaarden</button>
+    </div>
+    <p class="muted small">Open een onderdeel om waarden aan te passen. Je invoer wordt in deze browser bewaard.</p>
+    <div class="scenario-groups" id="scenarioInputs"></div>
+    <p class="small" id="scenarioStatus" role="status"></p>
+  </form>
+  <div id="scenarioResults" class="scenario-results" aria-label="Vergelijking energiescenario’s"></div>
+  <details class="panel scenario-method">
+    <summary>Uitgangspunten en bronnen</summary>
+    <ul>
+      <li>De Jeep loopt in de berekening tot 1 juli 2027. De Jeep-referentie trekt het huidige laadgedrag door over twaalf maanden, zodat je het effect van de autowissel ziet.</li>
+      <li>De gemeten netafname en teruglevering bevatten het oude laadgedrag al. De berekening vervangt dat aandeel. Zonnestroom voor de auto kan de teruglevering verlagen. Warm water, overig verbruik en batterij gebruiken alleen het resterende jaaroverschot en vervangen maximaal de resterende netafname. Er is geen simulatie per kwartier.</li>
+      <li>Netafname, teruglevering, thuisladen en het aandeel eigen zonnestroom zijn aanpasbare voorbeelden. Vul voor een eigen vergelijking je gemeten jaarcijfers en thuislaadgedrag in. Ecotap-vergoedingen, autokosten en extra maatregelen beginnen op € 0 of 0 kWh. Aankoop en restwaarde worden over de gekozen bezitstermijn verdeeld. Jaarlijkse autokosten worden naar gebruiksdagen toegerekend. Neem publiek laden desgewenst op bij overige autokosten.</li>
+      <li>Vattenfall gebruikt de tarieven uit de decembervergelijking. ANWB gebruikt invoerscenario’s voor gewogen gemiddelde prijzen, inclusief belastingen en opslagen bij afname. Netto teruglevering mag ook negatief zijn. Welkomstkortingen staan op € 0 totdat je je persoonlijke aanbod invult.</li>
+      <li>Netbeheer gebruikt het Liander-tarief voor een gebruikelijke bemeten aansluiting t/m 3 × 25 A als startwaarde. Belastingen en netbeheer volgen voor het hele contractjaar de 2027-waarden. De laatste maand valt in 2028. De berekening gebruikt dezelfde grens van 10.000 kWh voor de belastingschijf over twaalf maanden.</li>
+    </ul>
+    <p class="small">Bronnen voor startwaarden, december 2026</p>
+    <ul class="scenario-sources">
+      <li><a href="https://zonnetarieven.nl/vergelijkingen/essent-of-vattenfall/" target="_blank" rel="noreferrer">Vattenfall-tarievenvergelijking</a></li>
+      <li><a href="https://www.anwb.nl/energie/hoe-werkt-anwb-energie" target="_blank" rel="noreferrer">Prijsopbouw ANWB Energie</a></li>
+      <li><a href="https://www.liander.nl/-/media/files/tarieven/consument/2027/jaarlijkse-netbeheerderskosten-stroom-2027.pdf" target="_blank" rel="noreferrer">Netwerkkosten Liander</a></li>
+      <li><a href="https://www.engie.nl/zakelijk/klantenservice/energiebelasting/tarieven" target="_blank" rel="noreferrer">Belastingschijven 2027</a></li>
+      <li><a href="https://www.essent.nl/kennisbank/stroom-en-gas/energierekening/wijzigingen-energierekening" target="_blank" rel="noreferrer">Vermindering energiebelasting</a></li>
+    </ul>
+  </details>`;
+  document.querySelector('#page-energie').after(page);
+
+  for (const [selector, mobile] of [['#sideNav', false], ['#mobileNav', true]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.page = 'scenario';
+    button.setAttribute('aria-label', 'Energiescenario’s');
+    if (!mobile) button.className = 'nav-item';
+    button.innerHTML = '<i aria-hidden="true">≋</i>' + (mobile ? '<small>Scenario’s</small>' : 'Energiescenario’s');
+    document.querySelector(selector + ' [data-page="energie"]').after(button);
+  }
+  mountEnergyScenarios(page);
+}

@@ -1,0 +1,101 @@
+export const profiles = {
+  homewizard: { gridIn: 5000, gridOut: 4000 },
+  vandebron: { gridIn: 8500, gridOut: 7000 },
+};
+
+export const marketCases = {
+  favorable: { buy: 25, sell: 6 },
+  middle: { buy: 30, sell: 4 },
+  adverse: { buy: 35, sell: 2 },
+};
+
+export const defaults = {
+  profile: 'homewizard',
+  gridIn: profiles.homewizard.gridIn,
+  gridOut: profiles.homewizard.gridOut,
+  fixedBuy: 30.12, fixedCompensation: 8.05, fixedExportFee: 4.11, fixedMonthly: 10.99, fixedBonus: 0,
+  dynamicBuy: 30, dynamicSell: 4, dynamicMonthly: 8.50, dynamicBonus: 0,
+  gridFee: 582.45, taxCredit: 628.69, upperTaxDiscount: 2.4442,
+  switchDate: '2027-07-01',
+  historicalEvKwh: 1500, historicalSolarShare: 30, jeepKwh: 1500, futureSolarShare: 30,
+  futureKm: 12000, ioniqConsumption: 17, compactConsumption: 15,
+  jeepRebate: 0, jeepRebateShare: 100, futureRebate: 0, futureRebateShare: 0,
+  jeepRunning: 0,
+  ioniqPurchase: 0, ioniqResidual: 0, ioniqRunning: 0,
+  compactPurchase: 0, compactResidual: 0, compactRunning: 0, ownershipYears: 5,
+  hotWaterShift: 0, otherShift: 0, batteryOutput: 0, batteryEfficiency: 90, batteryAnnualCost: 0,
+};
+
+export const period = { start: '2027-02-02', end: '2028-02-02' };
+
+const vehicles = [
+  { id: 'jeep', label: 'Jeep Avenger als referentie' },
+  { id: 'ioniq', label: 'Jong gebruikte IONIQ 6' },
+  { id: 'compact', label: 'Jong gebruikte compacte EV' },
+];
+
+function daysFraction(switchDate) {
+  const start = Date.parse(period.start);
+  const end = Date.parse(period.end);
+  const change = Date.parse(switchDate);
+  return Math.min(1, Math.max(0, (change - start) / (end - start)));
+}
+
+function usage(s, upcomingKwh, jeepFraction) {
+  const gridShare = 1 - s.historicalSolarShare / 100;
+  const historicalGrid = s.historicalEvKwh * gridShare;
+  if (historicalGrid > s.gridIn) return null;
+
+  const jeepKwh = s.jeepKwh * jeepFraction;
+  const newKwh = upcomingKwh * (1 - jeepFraction);
+  const directSolar = (jeepKwh + newKwh) * s.futureSolarShare / 100;
+  const availableSolar = s.gridOut + s.historicalEvKwh * (1 - gridShare);
+  if (directSolar > availableSolar) return null;
+
+  const netBeforeShift = s.gridIn - historicalGrid + jeepKwh + newKwh - directSolar;
+  const exportBeforeShift = availableSolar - directSolar;
+  const shift = Math.min(s.hotWaterShift + s.otherShift, netBeforeShift, exportBeforeShift);
+  const hotWaterShift = Math.min(s.hotWaterShift, shift);
+  const efficiency = s.batteryEfficiency / 100;
+  const batteryOutput = Math.min(s.batteryOutput, netBeforeShift - shift, (exportBeforeShift - shift) * efficiency);
+  return {
+    gridIn: netBeforeShift - shift - batteryOutput,
+    gridOut: exportBeforeShift - shift - batteryOutput / efficiency,
+    jeepKwh, newKwh, directSolar, hotWaterShift, otherShift: shift - hotWaterShift, batteryOutput,
+  };
+}
+
+export function calculateScenarios(s) {
+  const fraction = daysFraction(s.switchDate);
+  const contracts = [
+    { id: 'fixed', label: 'Vattenfall · 1 jaar vast', buy: s.fixedBuy,
+      sell: s.fixedCompensation - s.fixedExportFee, monthly: s.fixedMonthly, bonus: s.fixedBonus },
+    { id: 'dynamic', label: 'ANWB Energie · dynamisch', buy: s.dynamicBuy,
+      sell: s.dynamicSell, monthly: s.dynamicMonthly, bonus: s.dynamicBonus },
+  ];
+
+  return vehicles.map(vehicle => {
+    const reference = vehicle.id === 'jeep';
+    const jeepFraction = reference ? 1 : fraction;
+    const upcomingKwh = reference ? 0 : s.futureKm * s[vehicle.id + 'Consumption'] / 100;
+    const energy = usage(s, upcomingKwh, jeepFraction);
+    if (!energy) return { ...vehicle, energy };
+
+    const chargingRebate = (energy.jeepKwh * s.jeepRebate * s.jeepRebateShare
+      + energy.newKwh * s.futureRebate * s.futureRebateShare) / 10000;
+    const ownership = s.jeepRunning * jeepFraction + (reference ? 0 :
+      ((s[vehicle.id + 'Purchase'] - s[vehicle.id + 'Residual']) / s.ownershipYears
+        + s[vehicle.id + 'Running']) * (1 - jeepFraction));
+
+    const results = contracts.map(contract => {
+      const purchase = (energy.gridIn * contract.buy - Math.max(0, energy.gridIn - 10000) * s.upperTaxDiscount) / 100;
+      const exportCredit = energy.gridOut * contract.sell / 100;
+      const subscription = 12 * contract.monthly;
+      const utility = purchase - exportCredit + subscription + s.gridFee - s.taxCredit - contract.bonus;
+      const energyTotal = utility + s.batteryAnnualCost - chargingRebate;
+      return { ...contract, purchase, exportCredit, subscription, utility, chargingRebate,
+        ownership, energyTotal, total: energyTotal + ownership };
+    });
+    return { ...vehicle, energy, results };
+  });
+}
