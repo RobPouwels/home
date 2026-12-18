@@ -1,3 +1,4 @@
+import { fetchQuarterPrices, quarterPriceUrl } from './lib/quarter-prices.js';
 import { createCalendar, createVandebronPrices } from './lib/dashboard-feeds.js';
 import { isGridCounterLog, tariffValue } from './public/overview-data.js';
 import { chargeAlertSettings, createChargeCheck, isChargeUserHome } from './lib/charge-alert.js';
@@ -68,6 +69,15 @@ app.get('/api/solar-forecast', sessionRequired, async (_req, res) => {
   res.set('Cache-Control', 'private, no-store').json(await solarForecast());
 });
 
+app.get('/api/quarter-prices', sessionRequired, async (req, res) => {
+  const url = quarterPriceUrl(req.query.start, req.query.end);
+  if (!url) return res.status(400).json({ error: 'Ongeldige meetperiode. Kies maximaal 365 dagen aan meetdata.' });
+  try {
+    res.set('Cache-Control', 'private, max-age=3600').json(await fetchQuarterPrices(url));
+  } catch {
+    res.status(502).json({ error: 'Historische beursprijzen tijdelijk niet beschikbaar. Probeer het nog eens.' });
+  }
+});
 app.get('/api/health',(_req,res)=>res.json({ok:true,app:'Thuis',demo:DEMO,oauthConfigured:readyForOAuth()}));
 app.get('/api/session',sessionRequired,(_req,res)=>res.json({ok:true}));
 app.post('/api/login', (req,res)=>{ const password=String(req.body?.password||''); const expected=process.env.ADMIN_PASSWORD||''; if(expected.length<20 || !crypto.timingSafeEqual(sha(password),sha(expected))) return res.status(401).json({error:'Onjuiste aanmelding of wachtwoord niet ingesteld.'}); const sid=sessions.create(12*60*60*1000); res.cookie('thuis_session',sid,{httpOnly:true,secure:APP_URL.startsWith('https://'),sameSite:'lax',maxAge:12*60*60*1000,path:'/'}); res.json({ok:true}); });

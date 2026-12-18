@@ -513,3 +513,18 @@ button:disabled { cursor: not-allowed; opacity: .6; }
   .scenario-input { flex-wrap: wrap; gap: 1px; }
   .scenario-input > span { font-size: .75rem; }
 }
+
+.quarter-panel { margin-top: 14px; }
+.quarter-file { max-width: 32rem; margin-block: 12px; }
+.quarter-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 12px; }
+.quarter-dual { grid-column: 1 / -1; }
+#quarterFixedRates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 8px; }
+#quarterFixedRates fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border: 1px solid var(--line); border-radius: 9px; min-width: 0; }
+#quarterFixedRates legend { font-weight: 650; }
+#quarterStatus:empty { display: none; }
+.quarter-table-wrap { overflow-x: auto; }
+.quarter-table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+.quarter-table caption { text-align: left; font-weight: 650; margin-bottom: 5px; }
+.quarter-table th, .quarter-table td { border-bottom: 1px solid var(--line); padding: 8px; text-align: right; }
+.quarter-table th:first-child { text-align: left; }
+.quarter-table td { white-space: nowrap; }

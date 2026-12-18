@@ -113,8 +113,7 @@ export function readSharedContractOffers(hash) {
   return Object.keys(values).length ? values : null;
 }
 
-export function calculateScenarios(s) {
-  const fraction = daysFraction(s.switchDate, contractPeriod(s.contractStart));
+export function scenarioContracts(s) {
   const contracts = [
     { id: 'fixed', label: 'Vattenfall · 1 jaar vast', buy: s.fixedBuy,
       sell: s.fixedCompensation - s.fixedExportFee, monthly: s.fixedMonthly, bonus: s.fixedBonus },
@@ -137,6 +136,12 @@ export function calculateScenarios(s) {
     });
   }
 
+  return contracts;
+}
+
+export function calculateScenarios(s) {
+  const fraction = daysFraction(s.switchDate, contractPeriod(s.contractStart));
+  const contracts = scenarioContracts(s);
   return vehicles.map(vehicle => {
     const reference = vehicle.id === 'jeep';
     const jeepFraction = reference ? 1 : fraction;

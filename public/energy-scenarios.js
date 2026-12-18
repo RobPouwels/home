@@ -1,3 +1,4 @@
+import { mountQuarterEnergy } from './quarter-energy.js';
 import { calculateScenarios, defaults, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, vandebronFixedTerms } from './energy-scenario-model.js';
 
 const storageKey = 'thuis_energy_scenarios_v1';
@@ -140,11 +141,12 @@ function vehicleRow(s, item) {
 }
 
 export function mountEnergyScenarios(page, meterProfile) {
-  const form = page.querySelector('form');
+  const form = page.querySelector('.scenario-form');
   const results = page.querySelector('#scenarioResults');
   const status = page.querySelector('#scenarioStatus');
   const market = page.querySelector('#scenarioMarket');
   const inputs = page.querySelector('#scenarioInputs');
+  const updateQuarterSettings = mountQuarterEnergy(page.querySelector('#quarterEnergy'));
   inputs.innerHTML = groups.map(([title, fields, hint]) => `<details class="scenario-group">
     <summary>${title}</summary>${hint ? `<p class="muted small">${hint}</p>` : ''}<div class="scenario-fields">${fields.map(fieldMarkup).join('')}</div>
     </details>`).join('');
@@ -164,6 +166,7 @@ export function mountEnergyScenarios(page, meterProfile) {
     }
     const s = Object.fromEntries([...new FormData(form)].map(([name, value]) =>
       [name, name === 'profile' || name.endsWith('Date') || name === 'contractStart' || value === '' ? value : Number(value)]));
+    updateQuarterSettings(s);
     const invalidVehicle = replacementVehicles.find(({ id }) => s[id + 'Residual'] > s[id + 'Purchase']);
     if (invalidVehicle) {
       status.textContent = invalidVehicle.name + ' · De restwaarde mag hoogstens gelijk zijn aan de aankoopprijs. De bedragen hieronder horen bij de vorige geldige invoer.';
@@ -247,6 +250,41 @@ export function addEnergyScenarioPage() {
       <li>De rekenwaarden zijn aanpasbare schattingen voor het verbruik aan de laadpaal. Vul alleen de kilometers in die je op thuis geladen stroom rijdt. Neem publiek laden en snelladen eventueel op bij de overige jaarlijkse autokosten.</li>
     </ul>
   </details>
+  <section class="panel scenario-method quarter-panel" id="quarterEnergy" aria-labelledby="quarterTitle">
+    <h2 id="quarterTitle">HomeWizard-kwartierberekening</h2>
+    <p class="muted">Vergelijk dezelfde gemeten afname en teruglevering met je ingevulde contracten. Je CSV blijft in deze browser.</p>
+    <label class="scenario-field quarter-file">HomeWizard P1-export · 15 minuten
+      <input type="file" accept=".csv,text/csv">
+    </label>
+    <form class="quarter-options">
+      <label class="scenario-field">Dynamische afrekening
+        <select name="quarterResolution"><option value="hour">Uurtarief</option><option value="quarter">Kwartiertarief zodra beschikbaar</option></select>
+      </label>
+      <label class="scenario-field">Energiebelasting dynamisch · ct/kWh
+        <input name="quarterTax" type="number" step=".001" min="0" max="200" value="10.65" required>
+      </label>
+      <label class="scenario-field">Btw op teruggeleverde beursprijs
+        <select name="quarterVatFactor"><option value="1.21">21%</option><option value="1">0%</option></select>
+      </label>
+      <details class="quarter-dual">
+        <summary>Dal- en normaaltarief per vast contract</summary>
+        <p class="small muted">Vul beide tarieven inclusief btw en energiebelasting in als T1 in je export dal en T2 normaal is. Anders gebruikt de berekening het afnametarief uit de contractinstellingen.</p>
+        <div id="quarterFixedRates"></div>
+      </details>
+    </form>
+    <button class="secondary" id="quarterRetry" type="button" hidden>Beursprijzen opnieuw ophalen</button>
+    <p id="quarterStatus" class="small" role="status"></p>
+    <div id="quarterResults"></div>
+    <details>
+      <summary>Hoe is dit berekend?</summary>
+      <ul class="muted small">
+        <li>Het dashboard trekt opeenvolgende meterstanden van elkaar af. Afname en teruglevering blijven afzonderlijk. Gaten, dalende telwerken en onduidelijke dubbele tijdstippen blijven buiten de som. In de vergelijking tellen alleen kwartieren met geldige meterstanden én een prijs mee.</li>
+        <li>De buitenliggende datums worden gebruikt om Nederlandse day-aheadprijzen op te halen. Bij een uurtarief na september 2025 gebruikt de berekening het gemiddelde van de vier beurskwartieren. Voor oktober 2025 was alleen de uurprijs beschikbaar. Negatieve beursprijzen tellen mee.</li>
+        <li>De tabel past je huidige contractaannames toe op historische meterstanden. De vaste kosten, energiekorting, belastinggrens en contractkorting worden naar rato berekend. Dit is een schatting zonder leveranciersspecifieke minimumvergoeding, maandcorrecties of toekomstige wijzigingen. Auto-, batterij- en andere simulaties staan in de jaarscenario’s hieronder.</li>
+      </ul>
+      <p class="small">Bronnen: <a href="https://helpdesk.homewizard.com/nl/articles/6664029-hoe-exporteer-en-gebruik-ik-csv-data" target="_blank" rel="noreferrer">HomeWizard CSV-export</a> · <a href="https://api.energy-charts.info/" target="_blank" rel="noreferrer">Energy-Charts.info</a> · Nederlandse beursdata door <a href="https://www.smard.de/" target="_blank" rel="noreferrer">Bundesnetzagentur | SMARD.de</a> onder <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Prijzen omgerekend naar ct/kWh.</p>
+    </details>
+  </section>
   <div id="scenarioResults" class="scenario-results" aria-label="Vergelijking energiescenario’s"></div>
   <details class="panel scenario-method">
     <summary>Uitgangspunten en bronnen</summary>
