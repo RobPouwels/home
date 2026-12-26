@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3000;
-const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+const APP_URL = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const REDIRECT_URI = `${APP_URL}/auth/homey/callback`;
 const DEMO = process.env.DEMO_ENABLED !== 'false';
 const pool = process.env.DATABASE_URL ? new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL.includes('localhost') ? false : { rejectUnauthorized: false }, max: 5 }) : null;
@@ -39,7 +39,8 @@ function encrypt(value) { return encryptJson(value, process.env.ENCRYPTION_KEY |
 function decrypt(value) { return decryptJson(value, process.env.ENCRYPTION_KEY || ''); }
 async function initDb() { if (!pool) return; await pool.query(`CREATE TABLE IF NOT EXISTS homey_connection (id integer primary key check (id=1), encrypted_tokens text not null, updated_at timestamptz not null default now())`); }
 function sessionRequired(req,res,next) { const sid=req.cookies.thuis_session; const s=sessions.get(sid); if (!s) { return res.status(401).json({error:'Niet aangemeld'}); } req.session=s; next(); }
-function readyForOAuth() { return Boolean(process.env.HOMEY_CLIENT_ID && process.env.HOMEY_CLIENT_SECRET && pool && process.env.ENCRYPTION_KEY); }
+function missingHomeySettings() { return ['HOMEY_CLIENT_ID', 'HOMEY_CLIENT_SECRET', 'DATABASE_URL', 'ENCRYPTION_KEY'].filter(key => !process.env[key]?.trim()); }
+function readyForOAuth() { return missingHomeySettings().length === 0; }
 async function getTokens() { if(!pool) return null; const r=await pool.query('SELECT encrypted_tokens FROM homey_connection WHERE id=1'); return r.rowCount ? decrypt(r.rows[0].encrypted_tokens) : null; }
 async function saveTokens(tokens) { await pool.query(`INSERT INTO homey_connection(id,encrypted_tokens,updated_at) VALUES(1,$1,now()) ON CONFLICT(id) DO UPDATE SET encrypted_tokens=EXCLUDED.encrypted_tokens,updated_at=now()`,[encrypt(tokens)]); }
 const homey = createHomeyAccess({
@@ -82,7 +83,7 @@ app.get('/api/health',(_req,res)=>res.json({ok:true,app:'Thuis',demo:DEMO,oauthC
 app.get('/api/session',sessionRequired,(_req,res)=>res.json({ok:true}));
 app.post('/api/login', (req,res)=>{ const password=String(req.body?.password||''); const expected=process.env.ADMIN_PASSWORD||''; if(expected.length<20 || !crypto.timingSafeEqual(sha(password),sha(expected))) return res.status(401).json({error:'Onjuiste aanmelding of wachtwoord niet ingesteld.'}); const sid=sessions.create(12*60*60*1000); res.cookie('thuis_session',sid,{httpOnly:true,secure:APP_URL.startsWith('https://'),sameSite:'lax',maxAge:12*60*60*1000,path:'/'}); res.json({ok:true}); });
 app.post('/api/logout',sessionRequired,(req,res)=>{sessions.delete(req.cookies.thuis_session);res.clearCookie('thuis_session',{path:'/'});res.json({ok:true});});
-app.get('/api/config',sessionRequired,async(_req,res)=>{let connected=false;try{connected=Boolean(await getTokens())}catch{}res.set('Cache-Control', 'private, no-store').json({app:'Thuis',demo:DEMO,connected,redirectUri:REDIRECT_URI,oauthConfigured:readyForOAuth(),dbConfigured:Boolean(pool),tariffs});});
+app.get('/api/config',sessionRequired,async(_req,res)=>{let connected=false;try{connected=Boolean(await getTokens())}catch{}res.set('Cache-Control', 'private, no-store').json({app:'Thuis',demo:DEMO,connected,redirectUri:REDIRECT_URI,oauthConfigured:readyForOAuth(),missingHomey:missingHomeySettings(),dbConfigured:Boolean(pool),tariffs});});
 app.get('/api/homey/connect',sessionRequired,(req,res)=>{ if(!readyForOAuth()) return res.status(503).json({error:'Vul eerst Homey Client ID/Secret, DATABASE_URL en ENCRYPTION_KEY in bij de hostingomgeving.'}); const state=crypto.randomBytes(32).toString('hex'); oauthStates.set(state,Date.now()+10*60*1000); const u=new URL('https://api.athom.com/oauth2/authorise'); u.searchParams.set('response_type','code');u.searchParams.set('client_id',process.env.HOMEY_CLIENT_ID);u.searchParams.set('redirect_uri',REDIRECT_URI);u.searchParams.set('state',state);res.redirect(u.toString()); });
 app.get('/auth/homey/callback',sessionRequired,async(req,res)=>{ try { const {code,state,error}=req.query; const expiry=oauthStates.get(String(state)); oauthStates.delete(String(state)); if(error||!code||!expiry||expiry<Date.now()) throw new Error('OAuth geweigerd of ongeldige/verlopen state. Probeer opnieuw.'); const t=await homey.exchange(String(code));await chargeAdvice?.check([]);homey.reset();await saveTokens(t);homey.reset();res.redirect('/?homey=connected#instellingen'); } catch(e) {res.redirect(`/?homey_error=${encodeURIComponent(e.message)}#instellingen`);} });
 app.post('/api/homey/disconnect',sessionRequired,async(_req,res)=>{await chargeAdvice?.check([]);homey.reset();if(pool)await pool.query('DELETE FROM homey_connection WHERE id=1');homey.reset();res.json({ok:true});});

@@ -31,7 +31,7 @@ const groups = [
   ], id === 'frank' ? 'Het <a href="https://www.frankenergie.nl/nl/modelcontract" target="_blank" rel="noreferrer">vaste modelcontract</a> vanaf juli 2026 is ingevuld als referentie. Controleer je persoonlijke aanbod en de belasting voor 2027.' : 'Vul de vier tarieven uit dit aanbod in. Vul 0 in als een tarief nul is. De vergelijking verdeelt een eenmalige korting over de looptijd.']),
   ['Vandebron · dynamisch', [
     ['vandebronDynamicFee', 'Inkoopopslag incl. btw', 'ct/kWh', '.01'],
-    ['vandebronDynamicExportFee', 'Inhouding op de beursprijs bij teruglevering', 'ct/kWh', '.01', -200],
+    ['vandebronDynamicExportFee', 'Inhouding op de beursprijs bij teruglevering', 'ct/kWh', '.001', -200],
     ['vandebronDynamicMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['vandebronDynamicBonus', 'Korting eerste contractjaar', '€'],
   ], 'Vul de drie tarieven uit het aanbod in. Alle dynamische contracten gebruiken hetzelfde marktprijsscenario. Een opslag ten gunste van teruglevering vul je als negatieve inhouding in.'],
@@ -201,16 +201,18 @@ export function mountEnergyScenarios(page, meterProfile) {
       values.buy === s.dynamicBuy && values.sell === s.dynamicSell);
     market.value = preset?.[0] ?? 'custom';
     const quote = page.querySelector('#frankQuoteSummary');
-    quote.hidden = ![s.frankQuote, s.frankQuoteExport, s.frankChargeMonthly].every(Number.isFinite);
+    const chargeEstimate = Number.isFinite(s.frankChargeMonthly) ? 12 * s.frankChargeMonthly :
+      s.jeepKwh * (1 - s.futureSolarShare / 100) * s.frankSmartShare / 100 * s.frankSmartSaving / 100;
+    quote.hidden = ![s.frankQuote, s.frankQuoteExport].every(Number.isFinite);
     if (!quote.hidden) {
       const price = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' });
-      const variants = frankVariants(s, 12 * s.frankChargeMonthly, s.frankQuoteExport);
+      const variants = frankVariants(s, chargeEstimate, s.frankQuoteExport);
       quote.innerHTML = '<h3>Frank Energie · persoonlijk rekenvoorbeeld</h3>' +
         variants.map(v => {
           const total = s.frankQuote - v.savings;
           return '<p>' + v.title + '<br><strong>' + price.format(total / 12) + ' per maand</strong> · ' + price.format(total) + ' per jaar</p>';
-        }).join('') + '<p class="muted">De terugleverbonus is een schatting boven op de maandbedragen. Zonder deze bonus betaal je met slim laden en verwarmen ' +
-        price.format((s.frankQuote - 12 * (s.frankChargeMonthly + s.frankHeatMonthly)) / 12) +
+        }).join('') + '<p class="muted">Het laadvoordeel volgt je instellingen voor de Jeep. De terugleverbonus is een schatting. Zonder deze bonus betaal je met slim laden en verwarmen ' +
+        price.format((s.frankQuote - chargeEstimate - 12 * s.frankHeatMonthly) / 12) +
         ' per maand. Hieronder rekenen we met je eigen meetprofiel en auto.</p>';
     }
     results.innerHTML = calculateScenarios(s).map(item => vehicleRow(s, item)).join('');

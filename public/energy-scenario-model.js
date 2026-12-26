@@ -130,6 +130,7 @@ export function readSharedContractOffers(hash) {
     const value = query.get(field);
     if (value !== null && /^-?\d{1,7}(?:\.\d{1,4})?$/.test(value)) values[field] = Number(value);
   }
+  if (query.get('frankChargeMonthly') === '') values.frankChargeMonthly = '';
   const start = query.get('contractStart');
   if (start && /^2027-\d{2}-\d{2}$/.test(start) && Number.isFinite(Date.parse(start))
     && new Date(start).toISOString().slice(0, 10) === start) values.contractStart = start;

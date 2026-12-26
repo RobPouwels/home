@@ -95,7 +95,17 @@ function showChargeAdvice(advice) {
   }
 }
 
+function connectionHint() {
+  if (config?.missingHomey?.length) return 'Vul in Render onder Environment deze variabelen in en herstart de service: ' + config.missingHomey.join(', ');
+  return 'Koppel Homey via Instellingen.';
+}
 async function loadData() {
+  if (!demo && !config?.connected) {
+    live = false;
+    setConnection('offline', connectionHint());
+    $('#lastUpdated').textContent = 'Geen livegegevens';
+    return;
+  }
   if (demo || Date.now() < homeyRetryAt) showChargeAdvice(null);
   if (!demo && Date.now() < homeyRetryAt) {
     toast('Homey heeft de aanvragen tijdelijk begrensd. Automatisch vernieuwen hervat na de wachttijd.');
@@ -152,13 +162,13 @@ async function toggleDemo(on) {
   if (!on && !config?.connected) {
     live = false;
     stale = true;
-    setConnection('offline', 'Koppel eerst Homey via Instellingen.');
+    setConnection('offline', connectionHint());
     if (data) render();
     return;
   }
   await loadData();
 }
-async function loadConfig(){try{config=await api('/api/config');$('#redirectUrl').textContent=config.redirectUri;$('#homeyStatus').textContent=config.connected?'Verbonden':'Niet gekoppeld';$('#connectHomey').disabled=!config.oauthConfigured;$('#connectHomey').title=config.oauthConfigured?'':'Hostingvariabelen nog niet ingesteld';$('#disconnectHomey').disabled=!config.connected;}catch(e){toast(e.message)}}
+async function loadConfig(){try{config=await api('/api/config');$('#redirectUrl').textContent=config.redirectUri;$('#homeyStatus').textContent=config.connected?'Verbonden':'Niet gekoppeld. ' + connectionHint();$('#connectHomey').disabled=!config.oauthConfigured;$('#connectHomey').title=config.oauthConfigured?'':'Hostingvariabelen nog niet ingesteld';$('#disconnectHomey').disabled=!config.connected;}catch(e){toast(e.message)}}
 $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();$('#loginError').textContent='';try{await api('/api/login',{method:'POST',body:JSON.stringify({password:$('#password').value})});$('#login').classList.add('hidden');$('#app').classList.remove('hidden');await boot();}catch(err){$('#loginError').textContent=err.message;}});
 let nextSolarCheck = 0;
 let nextFeedCheck = 0;
@@ -170,7 +180,7 @@ async function loadOverviewFeeds() {
 const solarButton = $('#solarDirect');
 const solarNote = $('#solarDirectNote');
 let browserWeatherRetryAt = Number(sessionStorage.getItem('thuis_solar_retry_at')) || 0;
-async function boot(){$('#greeting').textContent=welcomeText();const h=await api('/api/health');await loadConfig();demo=h.demo&&!config?.connected;if(location.hash==='#instellingen')showPage('instellingen');if(location.hash==='#energiescenarios')showPage('scenario');if(location.hash==='#autos')showPage('autos');if(location.search.includes('homey=connected'))toast('Homey succesvol gekoppeld.');if(location.search.includes('homey_error'))toast(new URLSearchParams(location.search).get('homey_error'));await Promise.all([loadData(), loadSolarForecast(), loadOverviewFeeds()]);}
+async function boot(){$('#greeting').textContent=welcomeText();await loadConfig();demo=false;if(location.hash==='#instellingen')showPage('instellingen');if(location.hash==='#energiescenarios')showPage('scenario');if(location.hash==='#autos')showPage('autos');if(location.search.includes('homey=connected'))toast('Homey succesvol gekoppeld.');if(location.search.includes('homey_error'))toast(new URLSearchParams(location.search).get('homey_error'));await Promise.all([loadData(), loadSolarForecast(), loadOverviewFeeds()]);}
 async function logout() {
   await api('/api/logout', { method: 'POST', body: '{}' });
   location.reload();
