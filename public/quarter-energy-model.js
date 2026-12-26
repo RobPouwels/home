@@ -145,7 +145,9 @@ export function calculateQuarterCosts(meter, priceData, settings, options) {
           grossByContractAndMonth.set(key, bucket);
         }
       } else {
-        const prices = options.fixedRates?.[row.id];
+        const prices = options.fixedRates?.[row.id] ?? (row.dual && {
+          dal: row.dual.low + row.dual.tax, normaal: row.dual.normal + row.dual.tax,
+        });
         row.purchase += (prices ? quarter.inT1 * prices.dal + quarter.inT2 * prices.normaal : quarter.gridIn * row.buy) / 100;
         row.exportCredit += quarter.gridOut * row.sell / 100;
       }

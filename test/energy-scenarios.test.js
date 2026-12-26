@@ -139,3 +139,16 @@ test('Frank vult lege tarieven aan en behoudt eigen waarden', () => {
   assert.equal(plan('frankSmart').smartSaving.toFixed(2), '28.77');
   assert.equal(withFrankRates({ frankDynamicMonthly: 0, frankSmartSaving: 0 }).frankSmartSaving, 0);
 });
+
+test('dubbel tarief verschuift alleen EV-netstroom in normaaluren en bewaart de belasting', () => {
+  const values = { ...scenarioDefaults, splitNormal: 2000, splitLow: 3000, fixedNormalRate: 20,
+    fixedLowRate: 10, fixedPowerTax: 11, splitShift: 100 };
+  const rows = s => calculateScenarios(s)[0].results;
+  const [base, smart] = rows(values);
+  assert.equal(base.buy, 25);
+  assert.equal(smart.shifted, 420);
+  assert.equal(base.utility - smart.utility, 42);
+  assert.equal(rows({ ...values, splitEvNormal: 0 })[1].shifted, 0);
+  assert.equal(rows({ ...values, futureSolarShare: 100 })[1].shifted, 0);
+  assert.equal(rows({ ...values, splitShift: 50 })[1].shifted, 210);
+});

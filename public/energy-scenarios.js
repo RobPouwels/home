@@ -1,11 +1,17 @@
 import { mountQuarterEnergy } from './quarter-energy.js';
-import { calculateScenarios, defaults, frankVariants, withFrankRates, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, fixedOffers } from './energy-scenario-model.js';
+import { calculateScenarios, defaults, splitError, frankVariants, withFrankRates, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, fixedOffers } from './energy-scenario-model.js';
 
 const storageKey = 'thuis_energy_scenarios_v1';
 const euros = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 const kwh = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 0 });
 const money = value => euros.format(Math.abs(value) < .5 ? 0 : value);
 const amount = value => kwh.format(value) + ' kWh';
+
+const dualFields = id => [
+  [id+'NormalRate', 'Normaal incl. btw, excl. belasting', 'ct/kWh', '.0001'],
+  [id+'LowRate', 'Dal incl. btw, excl. belasting', 'ct/kWh', '.0001'],
+  [id+'PowerTax', 'Energiebelasting incl. btw', 'ct/kWh', '.0001'],
+];
 
 const groups = [
   ['Meetprofiel', [
@@ -15,20 +21,28 @@ const groups = [
     ['historicalEvKwh', 'Thuisladen in meetprofiel', 'kWh/jaar'],
     ['historicalSolarShare', 'Daarvan direct uit zonnepanelen', '%'],
   ]],
+  ['Normaal, dal en slim laden', [
+    ['splitNormal', 'Netafname normaal', 'kWh/jaar'],
+    ['splitLow', 'Netafname dal', 'kWh/jaar'],
+    ['splitEvNormal', 'EV-netstroom nu in normaaluren (optioneel)', '%', '.01'],
+    ['splitShift', 'Daarvan verschuifbaar naar dal', '%', '.01'],
+  ], 'Vul de afname per telwerk in. Zonder apart EV-percentage gebruiken we de verdeling van je hele woning. Voor andere auto’s blijft die verhouding gelijk. Alleen netstroom telt mee. Een dubbel tarief vervangt het enkele tarief.'],
   ['Vattenfall · 1 jaar vast', [
-    ['fixedBuy', 'Afname incl. btw en belasting', 'ct/kWh', '.001'],
+    ...dualFields('fixed'),
+    ['fixedBuy', 'Enkeltarief incl. belasting (zonder dubbel tarief)', 'ct/kWh', '.001'],
     ['fixedCompensation', 'Terugleververgoeding', 'ct/kWh', '.001'],
     ['fixedExportFee', 'Terugleverkosten', 'ct/kWh', '.001'],
     ['fixedMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['fixedBonus', 'Welkomstkorting', '€/jaar'],
   ]],
   ...fixedOffers.map(({ id, years, provider }) => [provider + ' · ' + years + ' jaar vast', [
-    [id + 'Buy', 'Afname incl. btw en belasting', 'ct/kWh', '.0001'],
+    ...dualFields(id),
+    [id + 'Buy', 'Enkeltarief incl. belasting (zonder dubbel tarief)', 'ct/kWh', '.0001'],
     [id + 'Compensation', 'Terugleververgoeding', 'ct/kWh', '.001'],
     [id + 'ExportFee', 'Terugleverkosten', 'ct/kWh', '.001'],
     [id + 'Monthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     [id + 'Bonus', 'Eenmalige korting over de hele looptijd', '€'],
-  ], id === 'frank' ? 'Het <a href="https://www.frankenergie.nl/nl/modelcontract" target="_blank" rel="noreferrer">vaste modelcontract</a> vanaf juli 2026 is ingevuld als referentie. Controleer je persoonlijke aanbod en de belasting voor 2027.' : 'Vul de vier tarieven uit dit aanbod in. Vul 0 in als een tarief nul is. De vergelijking verdeelt een eenmalige korting over de looptijd.']),
+  ], id === 'frank' ? 'Het <a href="https://www.frankenergie.nl/nl/modelcontract" target="_blank" rel="noreferrer">vaste modelcontract</a> vanaf juli 2026 is ingevuld als referentie. Controleer je persoonlijke aanbod en de belasting voor 2027.' : 'Vul een enkel of dubbel tarief in, plus de teruglevering en vaste kosten. Vul 0 in als een tarief nul is. De vergelijking verdeelt een eenmalige korting over de looptijd.']),
   ['Vandebron · dynamisch', [
     ['vandebronDynamicFee', 'Inkoopopslag incl. btw', 'ct/kWh', '.01'],
     ['vandebronDynamicExportFee', 'Inhouding op de beursprijs bij teruglevering', 'ct/kWh', '.001', -200],
@@ -97,7 +111,7 @@ function fieldMarkup([name, label, unit, step = '1', min = 0]) {
     ? `type="date" min="2027-01-01" max="${name === 'contractStart' ? '2027-12-31' : '2028-12-31'}"`
     : `type="number" step="${step}" min="${min}" max="${unit === '%' ? 100 : 1000000}"`;
   return `<label class="scenario-field"><span>${label}</span>
-    <span class="scenario-input"><input name="${name}" ${attrs} ${/^(vandebron|frank(?!Smart))/.test(name) && !name.endsWith('Bonus') ? '' : 'required'}>
+    <span class="scenario-input"><input name="${name}" ${attrs} ${(/^(vandebron|frank(?!Smart))/.test(name) || /^(splitNormal|splitLow|splitEvNormal)$|NormalRate$|LowRate$/.test(name)) && !name.endsWith('Bonus') ? '' : 'required'}>
     ${unit === 'date' ? '' : `<span>${unit}</span>`}</span></label>`;
 }
 
@@ -107,13 +121,18 @@ function card(result, best) {
   return `<article class="scenario-card${best ? ' scenario-card-best' : ''}">
     <div class="scenario-card-head"><h4>${result.label}</h4>${winner}</div>
     <div class="scenario-cost"><strong>${money(result.energyTotal)}</strong><span>energie per contractjaar</span></div>
-    ${result.savings ? '<p class="scenario-utility">Slimme diensten (schatting) · ' + money(result.savings) + ' per jaar</p>' : ''}
+    ${result.savings && !result.dual ? '<p class="scenario-utility">Slimme diensten (schatting) · ' + money(result.savings) + ' per jaar</p>' : ''}
+    ${result.dual ? '<p class="scenario-utility">' + amount(result.normalKwh) + ' normaal · ' + amount(result.gridIn - result.normalKwh) + ' dal</p>' : ''}
+    ${result.shifted !== undefined ? '<p class="scenario-utility">' + amount(result.shifted) + ' naar dal · ' + money(result.dalSaving) + ' voordeel per jaar</p>' : ''}
     <p class="scenario-utility">Stroomrekening ${money(result.utility)} · gemiddeld ${money(result.utility / 12)}/mnd</p>
     ${result.ownership ? `<p class="scenario-utility"><strong>${money(result.total)}</strong> inclusief ingevulde autokosten</p>` : ''}
     <details>
       <summary>Kostenopbouw</summary>
       <dl class="scenario-breakdown">
-        ${row('Afname van het net', result.purchase)}
+        ${result.dual ? row('Normaal', result.normalKwh * result.dual.normal / 100)
+          + row('Dal', (result.gridIn - result.normalKwh) * result.dual.low / 100)
+          + row('Energiebelasting', result.gridIn * result.dual.tax / 100 - result.taxDiscount)
+          : row('Afname van het net', result.purchase)}
         ${result.smartSaving ? row('Slim laden', -result.smartSaving) : ''}
         ${result.solar ? row('Slim terugleveren', -result.solar) : ''}
         ${result.heat ? row('Slim verwarmen', -result.heat) : ''}
@@ -153,7 +172,7 @@ function vehicleRow(s, item) {
     <div class="scenario-vehicle-head"><h3>${item.label}</h3><span>${difference}</span></div>
     <dl class="scenario-stats">${stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
     <div class="scenario-card-grid">${results.map((result, index) => card(
-      { ...result, gridFee: s.gridFee, taxCredit: s.taxCredit, batteryAnnualCost: s.batteryAnnualCost },
+      { ...result, gridIn: energy.gridIn, taxDiscount: Math.max(0, energy.gridIn - 10000) * s.upperTaxDiscount / 100, gridFee: s.gridFee, taxCredit: s.taxCredit, batteryAnnualCost: s.batteryAnnualCost },
       costs[index] === order[0] && order[0] !== order[1],
     )).join('')}</div>
     ${ownershipKnown ? '' : '<p class="muted small scenario-owner-note">Vul autokosten in voor een vergelijking inclusief bezit.</p>'}
@@ -187,6 +206,12 @@ export function mountEnergyScenarios(page, meterProfile) {
     }
     const s = Object.fromEntries([...new FormData(form)].map(([name, value]) =>
       [name, name === 'profile' || name.endsWith('Date') || name === 'contractStart' || value === '' ? value : Number(value)]));
+    const issue = splitError(s);
+    if (issue) {
+      status.textContent = issue;
+      results.replaceChildren();
+      return;
+    }
     updateQuarterSettings(s);
     const invalidVehicle = replacementVehicles.find(({ id }) => s[id + 'Residual'] > s[id + 'Purchase']);
     if (invalidVehicle) {
@@ -306,7 +331,7 @@ export function addEnergyScenarioPage() {
       <label class="quarter-dual"><input type="checkbox" name="quarterMinimum" checked> Wettelijke minimumvergoeding bij dynamisch meenemen</label>
       <details class="quarter-dual">
         <summary>Dal- en normaaltarief per vast contract</summary>
-        <p class="small muted">Vul beide tarieven inclusief btw en energiebelasting in als T1 in je export dal en T2 normaal is. Anders gebruikt de berekening het afnametarief uit de contractinstellingen.</p>
+        <p class="small muted">Vul beide tarieven inclusief btw en energiebelasting in als T1 in je export dal en T2 normaal is. Lege velden gebruiken automatisch de contracttarieven met T1 als dal en T2 als normaal. De kwartiertabel verschuift geen gemeten laadmomenten.</p>
         <div id="quarterFixedRates"></div>
       </details>
     </form>
@@ -330,7 +355,7 @@ export function addEnergyScenarioPage() {
       <li>De Jeep loopt in de berekening tot 1 juli 2027. De Jeep-referentie trekt het huidige laadgedrag door over twaalf maanden, zodat je het effect van de autowissel ziet.</li>
       <li>De gemeten netafname en teruglevering bevatten het oude laadgedrag al. De berekening vervangt dat aandeel. Zonnestroom voor de auto kan de teruglevering verlagen. Warm water, overig verbruik en batterij gebruiken alleen het resterende jaaroverschot en vervangen maximaal de resterende netafname. Er is geen simulatie per kwartier.</li>
       <li>Netafname, teruglevering, thuisladen en het aandeel eigen zonnestroom zijn aanpasbare voorbeelden. Vul voor een eigen vergelijking je gemeten jaarcijfers en thuislaadgedrag in. Ecotap-vergoedingen, autokosten en extra maatregelen beginnen op € 0 of 0 kWh. Aankoop en restwaarde worden over de gekozen bezitstermijn verdeeld. Jaarlijkse autokosten worden naar gebruiksdagen toegerekend. Neem publiek laden desgewenst op bij overige autokosten.</li>
-      <li>Vattenfall gebruikt de tarieven uit de decembervergelijking. ANWB gebruikt invoerscenario’s voor gewogen gemiddelde prijzen, inclusief belastingen en opslagen bij afname. Netto teruglevering mag ook negatief zijn. De drie vaste Vandebron-aanbiedingen en het dynamische aanbod starten leeg. Meerjarige bedragen zijn een vergelijking op jaarbasis met dezelfde verbruiks- en belastingaannames. De berekening verdeelt een eenmalige korting over de aangeboden looptijd. Voor het dynamische aanbod wordt de ANWB-inkoopopslag vervangen door die van Vandebron. Netto teruglevering bij ANWB dient als beursprijs in hetzelfde scenario, waarop de Vandebron-inhouding wordt toegepast. Vul bij een dubbel tarief het gewogen gemiddelde van normaal en dal in op basis van je afname. Gebruik de oude salderings- en staffeltarieven alleen om de jaarafrekening te lezen. Welkomstkortingen staan op € 0 totdat je je persoonlijke aanbod invult.</li>
+      <li>Vattenfall gebruikt de tarieven uit de decembervergelijking. ANWB gebruikt invoerscenario’s voor gewogen gemiddelde prijzen, inclusief belastingen en opslagen bij afname. Netto teruglevering mag ook negatief zijn. De drie vaste Vandebron-aanbiedingen en het dynamische aanbod starten leeg. Meerjarige bedragen zijn een vergelijking op jaarbasis met dezelfde verbruiks- en belastingaannames. De berekening verdeelt een eenmalige korting over de aangeboden looptijd. Voor het dynamische aanbod wordt de ANWB-inkoopopslag vervangen door die van Vandebron. Netto teruglevering bij ANWB dient als beursprijs in hetzelfde scenario, waarop de Vandebron-inhouding wordt toegepast. Bij dubbele tarieven telt de berekening de energiebelasting één keer op bij normaal en dal. Gebruik de oude salderings- en staffeltarieven alleen om de jaarafrekening te lezen. Welkomstkortingen staan op € 0 totdat je je persoonlijke aanbod invult.</li>
       <li>Netbeheer gebruikt het Liander-tarief voor een gebruikelijke bemeten aansluiting t/m 3 × 25 A als startwaarde. Belastingen en netbeheer volgen voor het hele contractjaar de 2027-waarden. De laatste maand valt in 2028. De berekening gebruikt dezelfde grens van 10.000 kWh voor de belastingschijf over twaalf maanden.</li>
     </ul>
     <p class="small">Bronnen voor startwaarden, december 2026</p>

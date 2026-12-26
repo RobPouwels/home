@@ -20,7 +20,10 @@ const blankFixedTerms = Object.fromEntries(fixedOffers.flatMap(({ id }) =>
   ['Buy', 'Compensation', 'ExportFee', 'Monthly', 'Bonus'].map(field => [id + field, field === 'Bonus' ? 0 : '']),
 ));
 
+export const fixedIds = ['fixed', ...fixedOffers.map(o => o.id)];
 export const defaults = {
+  splitNormal: '', splitLow: '', splitShift: 100, splitEvNormal: '',
+  ...Object.fromEntries(fixedIds.flatMap(id => [[id+'NormalRate',''], [id+'LowRate',''], [id+'PowerTax',10.65]])),
   profile: 'homewizard',
   gridIn: profiles.homewizard.gridIn,
   gridOut: profiles.homewizard.gridOut,
@@ -123,7 +126,7 @@ export function readSharedMeterProfile(hash) {
 export function readSharedContractOffers(hash) {
   if (!hash.startsWith('#aanbod?')) return null;
   const query = new URLSearchParams(hash.slice(8));
-  const offerFields = Object.keys(defaults).filter(key => /^(vandebron|frank)/.test(key));
+  const offerFields = Object.keys(defaults).filter(key => /^(vandebron|frank|split|fixed)/.test(key));
   const fields = [...offerFields, 'gridFee', 'taxCredit', 'dynamicBuy', 'dynamicSell', 'gridIn', 'gridOut'];
   const values = {};
   for (const field of fields) {
@@ -138,6 +141,35 @@ export function readSharedContractOffers(hash) {
   return Object.keys(values).length ? values : null;
 }
 
+export function splitError(s) {
+  const active = fixedIds.filter(id => Number.isFinite(s[id+'NormalRate']) || Number.isFinite(s[id+'LowRate']));
+  if (active.some(id => !['NormalRate','LowRate','PowerTax'].every(k => Number.isFinite(s[id+k]))))
+    return 'Vul per dubbel contract normaal, dal en energiebelasting in.';
+  if ((active.length || Number.isFinite(s.splitNormal) || Number.isFinite(s.splitLow)) &&
+      (![s.splitNormal, s.splitLow].every(Number.isFinite) || s.splitNormal + s.splitLow !== s.gridIn))
+    return 'Normaal en dal moeten samen gelijk zijn aan de netafname. Controleer het meetprofiel.';
+  return '';
+}
+
+function dualRates(s, id) {
+  const normal = s[id+'NormalRate'], low = s[id+'LowRate'], tax = s[id+'PowerTax'];
+  if (![normal, low, tax, s.splitNormal, s.splitLow].every(Number.isFinite) || s.splitNormal + s.splitLow !== s.gridIn) return null;
+  const share = s.gridIn ? s.splitNormal / s.gridIn : 0;
+  return { normal, low, tax, share, buy: share * normal + (1 - share) * low + tax };
+}
+
+function fixedVariants(s, energy, c) {
+  if (!c.dual) return [c];
+  const { normal, low, share } = c.dual;
+  const ev = Math.min(energy.gridIn, Math.max(0, energy.jeepKwh + energy.newKwh - energy.directSolar));
+  const normalKwh = energy.gridIn * share;
+  const evShare = Number.isFinite(s.splitEvNormal) ? s.splitEvNormal / 100 : share;
+  const shifted = Math.min(normalKwh, ev * evShare) * s.splitShift / 100;
+  const dalSaving = shifted * (normal - low) / 100;
+  return [{ ...c, normalKwh }, { ...c, id: c.id+'OffPeak', label: c.label+' + laden in daluren',
+    normalKwh: normalKwh - shifted, shifted, dalSaving, savings: dalSaving }];
+}
+
 export function scenarioContracts(s) {
   const contracts = [
     { id: 'fixed', label: 'Vattenfall · 1 jaar vast', buy: s.fixedBuy,
@@ -147,7 +179,7 @@ export function scenarioContracts(s) {
   ];
   for (const { id, years, provider } of fixedOffers) {
     const [buy, compensation, fee, monthly] = ['Buy', 'Compensation', 'ExportFee', 'Monthly'].map(key => s[id + key]);
-    if ([buy, compensation, fee, monthly].every(Number.isFinite)) {
+    if ([dualRates(s, id)?.buy ?? buy, compensation, fee, monthly].every(Number.isFinite)) {
       contracts.push({ id, label: provider + ' · ' + years + ' jaar vast', buy, sell: compensation - fee,
         monthly, years, bonus: s[id + 'Bonus'] / years });
     }
@@ -160,7 +192,11 @@ export function scenarioContracts(s) {
       monthly, bonus: s[id + 'Bonus'] });
   }
 
-  return contracts;
+  return contracts.map(c => {
+    if (!fixedIds.includes(c.id)) return c;
+    const dual = dualRates(s, c.id);
+    return dual ? { ...c, dual, buy: dual.buy } : c;
+  });
 }
 
 export function frankVariants(s, charge, grossExport) {
@@ -199,7 +235,7 @@ export function calculateScenarios(s) {
     const smartKwh = Math.min(energy.gridIn, energy.jeepKwh + energy.newKwh - energy.directSolar) * s.frankSmartShare / 100;
     const charge = Number.isFinite(s.frankChargeMonthly)
       ? (smartKwh > 0 ? 12 * s.frankChargeMonthly : 0) : smartKwh * s.frankSmartSaving / 100;
-    const plans = contracts.flatMap(c => c !== frank ? [c] :
+    const plans = contracts.flatMap(c => c !== frank ? fixedVariants(s, energy, c) :
       frankVariants(s, charge, energy.gridOut * (c.sell + c.sellFee) / 100)
         .map(v => ({ ...c, ...v, label: 'Frank Energie · ' + v.title })));
     const results = plans.map(contract => {
