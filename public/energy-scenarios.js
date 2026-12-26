@@ -14,6 +14,11 @@ const dualFields = id => [
 ];
 
 const groups = [
+  ['Homey-warmtesturing · simulatie', [
+    ['homeySun', 'Warmtepomp op extra zonnestroom', 'kWh/jaar'],
+    ['homeyCheap', 'Overige warmtepompstroom naar goedkope uren', 'kWh/jaar'],
+    ['homeySpread', 'Prijsverschil bij dynamisch', 'ct/kWh', '.01'],
+  ], 'Schatting bij gelijk rendement, zonder installatiekosten. Eerder verschoven warm water telt mee in het zonnedoel. Bij dubbeltarief vervangt zon eerst dalstroom en verschuift apart verbruik van normaal naar dal. Bij enkeltarief telt alleen zon. Zet beide volumes op nul om Homey weg te laten.'],
   ['Meetprofiel', [
     ['contractStart', 'Ingangsdatum contract', 'date'],
     ['gridIn', 'Netafname', 'kWh/jaar'],
@@ -120,6 +125,8 @@ function card(result, best) {
   const row = (label, value) => `<div><dt>${label}</dt><dd>${money(value)}</dd></div>`;
   return `<article class="scenario-card${best ? ' scenario-card-best' : ''}">
     <div class="scenario-card-head"><h4>${result.label}</h4>${winner}</div>
+    ${result.id === 'frankAll' ? '<p class="scenario-utility">Buiten ranglijst · ATAG-ondersteuning door Frank niet bevestigd</p>' : ''}
+    ${result.homey ? '<p class="scenario-utility">Homey · ' + money(result.homey.saving) + ' voordeel per jaar ten opzichte van dezelfde keuze zonder Homey</p>' : ''}
     <div class="scenario-cost"><strong>${money(result.energyTotal)}</strong><span>energie per contractjaar</span></div>
     ${result.savings && !result.dual ? '<p class="scenario-utility">Slimme diensten (schatting) · ' + money(result.savings) + ' per jaar</p>' : ''}
     ${result.dual ? '<p class="scenario-utility">' + amount(result.normalKwh) + ' normaal · ' + amount(result.gridIn - result.normalKwh) + ' dal</p>' : ''}
@@ -129,6 +136,10 @@ function card(result, best) {
     <details>
       <summary>Kostenopbouw</summary>
       <dl class="scenario-breakdown">
+        ${result.homey ? `<div><dt>Extra eigen zon</dt><dd>${amount(result.homey.sun)}</dd></div>
+        <div><dt>Warmte naar goedkope uren</dt><dd>${amount(result.homey.cheap)}</dd></div>
+        <div><dt>Netafname na sturing</dt><dd>${amount(result.homey.gridIn)}</dd></div>
+        <div><dt>Teruglevering na sturing</dt><dd>${amount(result.homey.gridOut)}</dd></div>` : ''}
         ${result.dual ? row('Normaal', result.normalKwh * result.dual.normal / 100)
           + row('Dal', (result.gridIn - result.normalKwh) * result.dual.low / 100)
           + row('Energiebelasting', result.gridIn * result.dual.tax / 100 - result.taxDiscount)
@@ -151,10 +162,11 @@ function card(result, best) {
 }
 
 function vehicleRow(s, item) {
-  const { energy, results } = item;
+  const { energy } = item;
   if (!energy) return `<section class="panel scenario-vehicle">
     <h3>${item.label}</h3><p>De ingevulde EV-afname of zonnestroom past niet binnen het gekozen meetprofiel. Controleer het thuisladen en het aandeel zonnestroom.</p></section>`;
-  const costs = results.map(result => Math.round(result.energyTotal));
+  const results = [...item.results].sort((a,b) => Number(a.id === 'frankAll') - Number(b.id === 'frankAll') || a.energyTotal - b.energyTotal);
+  const costs = results.map(result => result.id === 'frankAll' ? Infinity : Math.round(result.energyTotal));
   const order = [...costs].sort((a, b) => a - b);
   const winner = costs.indexOf(order[0]);
   const difference = order[0] === order[1] ? 'Gedeelde laagste kosten'
@@ -170,9 +182,10 @@ function vehicleRow(s, item) {
   const ownershipKnown = item.id === 'jeep' ? s.jeepRunning > 0 : s[item.id + 'Purchase'] > 0;
   return `<section class="panel scenario-vehicle">
     <div class="scenario-vehicle-head"><h3>${item.label}</h3><span>${difference}</span></div>
+    <p class="muted small">Basisprofiel vóór Homey-sturing · bedragen op volgorde van jaarkosten. Homey is een simulatie.</p>
     <dl class="scenario-stats">${stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
     <div class="scenario-card-grid">${results.map((result, index) => card(
-      { ...result, gridIn: energy.gridIn, taxDiscount: Math.max(0, energy.gridIn - 10000) * s.upperTaxDiscount / 100, gridFee: s.gridFee, taxCredit: s.taxCredit, batteryAnnualCost: s.batteryAnnualCost },
+      { ...result, gridIn: result.homey?.gridIn ?? energy.gridIn, taxDiscount: Math.max(0, (result.homey?.gridIn ?? energy.gridIn) - 10000) * s.upperTaxDiscount / 100, gridFee: s.gridFee, taxCredit: s.taxCredit, batteryAnnualCost: s.batteryAnnualCost },
       costs[index] === order[0] && order[0] !== order[1],
     )).join('')}</div>
     ${ownershipKnown ? '' : '<p class="muted small scenario-owner-note">Vul autokosten in voor een vergelijking inclusief bezit.</p>'}
@@ -236,7 +249,7 @@ export function mountEnergyScenarios(page, meterProfile) {
         variants.map(v => {
           const total = s.frankQuote - v.savings;
           return '<p>' + v.title + '<br><strong>' + price.format(total / 12) + ' per maand</strong> · ' + price.format(total) + ' per jaar</p>';
-        }).join('') + '<p class="muted">Het laadvoordeel volgt je instellingen voor de Jeep. De terugleverbonus is een schatting. Zonder deze bonus betaal je met slim laden en verwarmen ' +
+        }).join('') + '<p class="muted">Dit offertevoorbeeld bevat geen Homey-sturing. Slim Verwarmen via Frank is niet bevestigd voor ATAG. Het laadvoordeel volgt je instellingen voor de Jeep. De terugleverbonus is een schatting. Zonder deze bonus betaal je met slim laden en verwarmen ' +
         price.format((s.frankQuote - chargeEstimate - 12 * s.frankHeatMonthly) / 12) +
         ' per maand. Hieronder rekenen we met je eigen meetprofiel en auto.</p>';
     }

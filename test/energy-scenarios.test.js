@@ -98,7 +98,7 @@ test('ieder Vandebron-aanbod doet afzonderlijk mee met gedeelde marktprijs en ja
   };
   const [reference] = calculateScenarios(values);
   const byId = Object.fromEntries(reference.results.map(result => [result.id, result]));
-  assert.equal(reference.results.length, 5);
+  assert.equal(reference.results.length, 8);
   assert.equal(byId.vandebronTwo.bonus, 120);
   assert.equal(byId.vandebronThree.bonus, 100);
   assert.equal(byId.vandebronDynamic.buy.toFixed(2), '29.80');
@@ -151,4 +151,30 @@ test('dubbel tarief verschuift alleen EV-netstroom in normaaluren en bewaart de 
   assert.equal(rows({ ...values, splitEvNormal: 0 })[1].shifted, 0);
   assert.equal(rows({ ...values, futureSolarShare: 100 })[1].shifted, 0);
   assert.equal(rows({ ...values, splitShift: 50 })[1].shifted, 210);
+});
+
+test('Homey verlaagt afname en export, corrigeert bonus en sluit dubbele verwarming uit', () => {
+  const s = withFrankRates({...scenarioDefaults, frankSolarPercent: 15, frankHeatMonthly: 23, frankSpotSell: 8});
+  const rows = calculateScenarios(s)[0].results;
+  const h = rows.find(r => r.id === 'frankSolarHomey');
+  assert.equal(h.homey.gridIn, 4400);
+  assert.equal(h.homey.gridOut, 3400);
+  assert.equal(h.homey.timing, 42);
+  assert.equal(h.solar.toFixed(2), '40.80');
+  assert.ok(!rows.some(r => r.id === 'frankAllHomey'));
+  assert.equal(rows.find(r => r.id === 'frankHomey').homey.cheap, 0);
+  const off = calculateScenarios({...s, homeySun: 0, homeyCheap: 0})[0];
+  assert.ok(!off.results.some(r => r.homey));
+});
+
+test('Homey en dalladen verschuiven verschillende kWh en verrekenen belasting boven 10000', () => {
+  const s = {...scenarioDefaults, gridIn: 10300, splitNormal: 5000, splitLow: 5300,
+    vandebronNormalRate: 20, vandebronLowRate: 15, vandebronCompensation: 7,
+    vandebronExportFee: 6, vandebronMonthly: 10, upperTaxDiscount: 2};
+  const rows = calculateScenarios(s)[0].results;
+  const h = rows.find(r => r.id === 'vandebronOffPeakHomey');
+  assert.equal(h.homey.saving.toFixed(2), '171.90');
+  assert.equal(h.normalKwh, rows.find(r => r.id === 'vandebronOffPeak').normalKwh - 600);
+  const capped = calculateScenarios({...s, hotWaterShift: 400, homeyCheap: 0})[0];
+  assert.equal(capped.results.find(r => r.homey).homey.sun, 200);
 });

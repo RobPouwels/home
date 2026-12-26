@@ -22,6 +22,7 @@ const blankFixedTerms = Object.fromEntries(fixedOffers.flatMap(({ id }) =>
 
 export const fixedIds = ['fixed', ...fixedOffers.map(o => o.id)];
 export const defaults = {
+  homeySun: 600, homeyCheap: 600, homeySpread: 7,
   splitNormal: '', splitLow: '', splitShift: 100, splitEvNormal: '',
   ...Object.fromEntries(fixedIds.flatMap(id => [[id+'NormalRate',''], [id+'LowRate',''], [id+'PowerTax',10.65]])),
   profile: 'homewizard',
@@ -211,6 +212,41 @@ export function frankVariants(s, charge, grossExport) {
     ({ id, title, smartSaving, solar, heat, savings: smartSaving + solar + heat }));
 }
 
+// Keep EV load and already shifted hot water out of the heat budget.
+function homeyVariant(s, e, base) {
+  if (!/^(vandebron|frank)/.test(base.id) || base.id === 'frankAll') return [];
+  const ev = Math.min(e.gridIn, Math.max(0, e.jeepKwh + e.newKwh - e.directSolar));
+  const available = e.gridIn - ev;
+  const sun = Math.min(available, e.gridOut, Math.max(0, s.homeySun - e.hotWaterShift));
+  let cheap = Math.min(s.homeyCheap, available - sun);
+  let spread = s.homeySpread;
+  let solarPrice = base.buy;
+  let normalKwh = base.normalKwh;
+  if (base.dual) {
+    const { normal, low, tax, share } = base.dual;
+    const evNormal = Math.min(e.gridIn * share, ev * (Number.isFinite(s.splitEvNormal) ? s.splitEvNormal / 100 : share));
+    const normalAvailable = Math.min(available, Math.max(0, e.gridIn * share - evNormal));
+    // Conservatively displace off-peak heat first, then move separate peak load.
+    const fromNormal = Math.max(0, sun - (available - normalAvailable));
+    spread = Math.max(0, normal - low);
+    cheap = spread ? Math.min(cheap, normalAvailable - fromNormal) : 0;
+    normalKwh -= fromNormal + cheap;
+    solarPrice = low + tax + (sun ? fromNormal / sun * (normal - low) : 0);
+  } else if (base.buyFee === undefined) cheap = 0;
+  if (!sun && !cheap) return [];
+  const gridIn = e.gridIn - sun, gridOut = e.gridOut - sun;
+  const taxLoss = (Math.max(0, e.gridIn - 10000) - Math.max(0, gridIn - 10000)) * s.upperTaxDiscount / 100;
+  const timing = cheap * spread / 100;
+  const solar = e.gridOut ? (base.solar || 0) * gridOut / e.gridOut : 0;
+  const purchase = base.purchase - sun * solarPrice / 100 - timing + taxLoss;
+  const exportCredit = gridOut * base.sell / 100;
+  const saving = base.purchase - purchase - (base.exportCredit - exportCredit) - ((base.solar || 0) - solar);
+  return [{ ...base, id: base.id + 'Homey', label: base.label + ' + Homey-warmtesturing',
+    homey: { sun, cheap, timing, saving, gridIn, gridOut }, solar, normalKwh, purchase, exportCredit,
+    savings: (base.savings || 0) - (base.solar || 0) + solar,
+    utility: base.utility - saving, energyTotal: base.energyTotal - saving, total: base.total - saving }];
+}
+
 export function calculateScenarios(s) {
   const fraction = daysFraction(s.switchDate, contractPeriod(s.contractStart));
   const contracts = scenarioContracts(s);
@@ -247,6 +283,7 @@ export function calculateScenarios(s) {
       return { ...contract, smartKwh, purchase, exportCredit, subscription, utility, chargingRebate,
         ownership, energyTotal, total: energyTotal + ownership };
     });
-    return { ...vehicle, energy, results };
+    const homey = results.flatMap(base => homeyVariant(s, energy, base));
+    return { ...vehicle, energy, results: results.concat(homey) };
   });
 }
