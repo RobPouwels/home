@@ -1,5 +1,5 @@
 import { mountQuarterEnergy } from './quarter-energy.js';
-import { calculateScenarios, defaults, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, fixedOffers } from './energy-scenario-model.js';
+import { calculateScenarios, defaults, withFrankRates, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, fixedOffers } from './energy-scenario-model.js';
 
 const storageKey = 'thuis_energy_scenarios_v1';
 const euros = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -23,12 +23,12 @@ const groups = [
     ['fixedBonus', 'Welkomstkorting', '€/jaar'],
   ]],
   ...fixedOffers.map(({ id, years, provider }) => [provider + ' · ' + years + ' jaar vast', [
-    [id + 'Buy', 'Afname incl. btw en belasting', 'ct/kWh', '.001'],
+    [id + 'Buy', 'Afname incl. btw en belasting', 'ct/kWh', '.0001'],
     [id + 'Compensation', 'Terugleververgoeding', 'ct/kWh', '.001'],
     [id + 'ExportFee', 'Terugleverkosten', 'ct/kWh', '.001'],
     [id + 'Monthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     [id + 'Bonus', 'Eenmalige korting over de hele looptijd', '€'],
-  ], 'Vul de vier tarieven uit dit aanbod in. Vul 0 in als een tarief nul is. De vergelijking verdeelt een eenmalige korting over de looptijd.']),
+  ], id === 'frank' ? 'Het <a href="https://www.frankenergie.nl/nl/modelcontract" target="_blank" rel="noreferrer">vaste modelcontract</a> vanaf juli 2026 is ingevuld als referentie. Controleer je persoonlijke aanbod en de belasting voor 2027.' : 'Vul de vier tarieven uit dit aanbod in. Vul 0 in als een tarief nul is. De vergelijking verdeelt een eenmalige korting over de looptijd.']),
   ['Vandebron · dynamisch', [
     ['vandebronDynamicFee', 'Inkoopopslag incl. btw', 'ct/kWh', '.01'],
     ['vandebronDynamicExportFee', 'Inhouding op de beursprijs bij teruglevering', 'ct/kWh', '.01', -200],
@@ -41,8 +41,8 @@ const groups = [
     ['frankDynamicMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['frankDynamicBonus', 'Korting eerste contractjaar', '€'],
     ['frankSmartShare', 'Slim geladen aandeel van EV-netafname', '%'],
-    ['frankSmartSaving', 'Extra voordeel per slim geladen kWh', 'ct/kWh', '.01'],
-  ], 'Vul de drie tarieven in om met en zonder slim laden te vergelijken. Schat het extra voordeel ten opzichte van de gekozen stroomprijs. Tel een al verrekend voordeel niet opnieuw mee. De historische kwartiertabel gebruikt alleen gemeten afname, zonder laadscenario.'],
+    ['frankSmartSaving', 'Geschat totaalvoordeel incl. eventuele bonus', 'ct/kWh', '.01'],
+  ], 'De <a href="https://www.frankenergie.nl/nl/dynamisch-energiecontract/dynamisch-energiecontract-vergelijken" target="_blank" rel="noreferrer">tarieftabel van Frank</a> vermeldt € 7,25 per maand. Een negatieve inhouding betekent dat je 1,82 cent boven op de beursprijs krijgt. Het <a href="https://www.frankenergie.nl/nl/slimme-diensten/slim-laden" target="_blank" rel="noreferrer">laadvoorbeeld</a> geeft (€ 290 − € 188) / 3.720 kWh ≈ 2,74 ct/kWh extra voordeel. Dit is een schatting, geen gegarandeerde bonus. Vervang dit door je eigen totale voordeel om dubbeltelling te voorkomen. De kwartiertabel gebruikt alleen gemeten afname.'],
   ['ANWB Energie · dynamisch', [
     ['dynamicBuy', 'Gemiddelde afname incl. btw en belasting', 'ct/kWh', '.001'],
     ['dynamicSell', 'Gemiddelde netto teruglevering', 'ct/kWh', '.001', -200],
@@ -99,6 +99,7 @@ function card(result, best) {
   return `<article class="scenario-card${best ? ' scenario-card-best' : ''}">
     <div class="scenario-card-head"><h4>${result.label}</h4>${winner}</div>
     <div class="scenario-cost"><strong>${money(result.energyTotal)}</strong><span>energie per contractjaar</span></div>
+    ${result.id === 'frankSmart' ? '<p class="scenario-utility">Laadvoordeel (schatting) · ' + money(result.smartSaving) + ' per jaar</p>' : ''}
     <p class="scenario-utility">Stroomrekening ${money(result.utility)} · gemiddeld ${money(result.utility / 12)}/mnd</p>
     ${result.ownership ? `<p class="scenario-utility"><strong>${money(result.total)}</strong> inclusief ingevulde autokosten</p>` : ''}
     <details>
@@ -160,7 +161,8 @@ export function mountEnergyScenarios(page, meterProfile) {
     <summary>${title}</summary>${hint ? `<p class="muted small">${hint}</p>` : ''}<div class="scenario-fields">${fields.map(fieldMarkup).join('')}</div>
     </details>`).join('');
 
-  function restore(values) {
+  function restore(values = {}) {
+    if (!values.frankRatesLoaded) values = withFrankRates(values);
     for (const [name, fallback] of Object.entries(defaults)) {
       const field = form.elements.namedItem(name);
       field.value = values?.[name] ?? fallback;
@@ -190,7 +192,7 @@ export function mountEnergyScenarios(page, meterProfile) {
     market.value = preset?.[0] ?? 'custom';
     results.innerHTML = calculateScenarios(s).map(item => vehicleRow(s, item)).join('');
     try {
-      localStorage.setItem(storageKey, JSON.stringify(s));
+      localStorage.setItem(storageKey, JSON.stringify({ ...s, frankRatesLoaded: true }));
       status.textContent = '';
     } catch {
       status.textContent = 'Je kunt doorrekenen. Deze browser kan je invoer momenteel niet bewaren.';

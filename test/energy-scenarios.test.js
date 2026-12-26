@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateScenarios, defaults as scenarioDefaults, profiles as scenarioProfiles, readSharedMeterProfile, readSharedContractOffers, contractPeriod } from '../public/energy-scenario-model.js';
+import { calculateScenarios, withFrankRates, defaults as scenarioDefaults, profiles as scenarioProfiles, readSharedMeterProfile, readSharedContractOffers, contractPeriod } from '../public/energy-scenario-model.js';
 
 test('energiescenario’s vergelijken beide contracten en behouden de gemeten Jeep-referentie', () => {
   for (const profile of Object.values(scenarioProfiles)) {
@@ -126,4 +126,16 @@ test('Frank vergelijkt vast en dynamisch en beloont alleen slim geladen netstroo
   assert.equal((frankDynamic.energyTotal - frankSmart.energyTotal).toFixed(2), '21.00');
   assert.equal(rows({ ...settings, futureSolarShare: 100 }).frankSmart.smartSaving, 0);
   assert.equal(rows({ ...settings, frankDynamicMonthly: '' }).frankSmart, undefined);
+});
+
+test('Frank vult lege tarieven aan en behoudt eigen waarden', () => {
+  const settings = withFrankRates(scenarioDefaults);
+  const rows = calculateScenarios(settings)[0].results;
+  const plan = id => rows.find(r => r.id === id);
+  assert.equal(plan('frank').buy, 32.8971);
+  assert.equal(plan('frank').sell.toFixed(2), '0.50');
+  assert.equal(plan('frankDynamic').sell.toFixed(2), '5.82');
+  assert.equal(plan('frankDynamic').subscription, 87);
+  assert.equal(plan('frankSmart').smartSaving.toFixed(2), '28.77');
+  assert.equal(withFrankRates({ frankDynamicMonthly: 0, frankSmartSaving: 0 }).frankSmartSaving, 0);
 });

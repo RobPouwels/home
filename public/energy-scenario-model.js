@@ -44,6 +44,24 @@ export const defaults = {
   hotWaterShift: 0, otherShift: 0, batteryOutput: 0, batteryEfficiency: 90, batteryAnnualCost: 0,
 };
 
+// Published reference prices, separate from the empty manual offer form.
+export const frankRates = {
+  frankBuy: 32.8971, frankCompensation: 10.256, frankExportFee: 9.756, frankMonthly: 30,
+  frankDynamicFee: 1.82, frankDynamicExportFee: -1.82, frankDynamicMonthly: 7.25,
+  frankSmartSaving: 2.74,
+};
+
+export function withFrankRates(values = {}) {
+  const result = { ...values };
+  const emptyDynamic = !['Fee', 'ExportFee', 'Monthly'].some(key => Number.isFinite(result['frankDynamic' + key]));
+  for (const [key, rate] of Object.entries(frankRates)) {
+    if (!Number.isFinite(result[key]) || (key === 'frankSmartSaving' && emptyDynamic && result[key] === 0)) {
+      result[key] = rate;
+    }
+  }
+  return result;
+}
+
 export function contractPeriod(start = defaults.contractStart) {
   const end = new Date(start + 'T00:00:00Z');
   end.setUTCFullYear(end.getUTCFullYear() + 1);
