@@ -1,5 +1,5 @@
 import { mountQuarterEnergy } from './quarter-energy.js';
-import { calculateScenarios, defaults, withFrankRates, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, fixedOffers } from './energy-scenario-model.js';
+import { calculateScenarios, defaults, frankVariants, withFrankRates, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, fixedOffers } from './energy-scenario-model.js';
 
 const storageKey = 'thuis_energy_scenarios_v1';
 const euros = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -35,14 +35,22 @@ const groups = [
     ['vandebronDynamicMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['vandebronDynamicBonus', 'Korting eerste contractjaar', '€'],
   ], 'Vul de drie tarieven uit het aanbod in. Alle dynamische contracten gebruiken hetzelfde marktprijsscenario. Een opslag ten gunste van teruglevering vul je als negatieve inhouding in.'],
-  ['Frank Energie · dynamisch + slim laden', [
+  ['Frank Energie · dynamisch en slimme diensten', [
+    ['frankSpotBuy', 'Beursprijs afname', 'ct/kWh', '.0001', -200],
+    ['frankTax', 'Energiebelasting', 'ct/kWh', '.0001'],
+    ['frankSpotSell', 'Beursprijs teruglevering', 'ct/kWh', '.0001', -200],
+    ['frankChargeMonthly', 'Slim laden', '€/maand', '.01'],
+    ['frankSolarPercent', 'Bonus slim terugleveren', '%', '.01'],
+    ['frankHeatMonthly', 'Slim verwarmen', '€/maand', '.01'],
+    ['frankQuote', 'Offerte zonder diensten', '€/jaar', '.01'],
+    ['frankQuoteExport', 'Bruto beursopbrengst offerte', '€/jaar', '.01'],
     ['frankDynamicFee', 'Inkoopopslag incl. btw', 'ct/kWh', '.0001'],
     ['frankDynamicExportFee', 'Inhouding op de beursprijs bij teruglevering', 'ct/kWh', '.0001', -200],
     ['frankDynamicMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['frankDynamicBonus', 'Korting eerste contractjaar', '€'],
     ['frankSmartShare', 'Slim geladen aandeel van EV-netafname', '%'],
-    ['frankSmartSaving', 'Geschat totaalvoordeel incl. eventuele bonus', 'ct/kWh', '.01'],
-  ], 'De <a href="https://www.frankenergie.nl/nl/dynamisch-energiecontract/dynamisch-energiecontract-vergelijken" target="_blank" rel="noreferrer">tarieftabel van Frank</a> vermeldt € 7,25 per maand. Een negatieve inhouding betekent dat je 1,82 cent boven op de beursprijs krijgt. Het <a href="https://www.frankenergie.nl/nl/slimme-diensten/slim-laden" target="_blank" rel="noreferrer">laadvoorbeeld</a> geeft (€ 290 − € 188) / 3.720 kWh ≈ 2,74 ct/kWh extra voordeel. Dit is een schatting, geen gegarandeerde bonus. Vervang dit door je eigen totale voordeel om dubbeltelling te voorkomen. De kwartiertabel gebruikt alleen gemeten afname.'],
+    ['frankSmartSaving', 'Laadvoordeel zonder maandbedrag', 'ct/kWh', '.01'],
+  ], 'Eigen beursprijzen en belasting vervangen de marktprijzen voor Frank. Bij EV-netafname vervangt het maandbedrag het laadvoordeel per kWh. Laat het maandbedrag leeg voor de kWh-methode. De geschatte bonus geldt over de positieve bruto beursopbrengst. De kwartiertabel gebruikt gemeten afname zonder slimme diensten.'],
   ['ANWB Energie · dynamisch', [
     ['dynamicBuy', 'Gemiddelde afname incl. btw en belasting', 'ct/kWh', '.001'],
     ['dynamicSell', 'Gemiddelde netto teruglevering', 'ct/kWh', '.001', -200],
@@ -99,14 +107,16 @@ function card(result, best) {
   return `<article class="scenario-card${best ? ' scenario-card-best' : ''}">
     <div class="scenario-card-head"><h4>${result.label}</h4>${winner}</div>
     <div class="scenario-cost"><strong>${money(result.energyTotal)}</strong><span>energie per contractjaar</span></div>
-    ${result.id === 'frankSmart' ? '<p class="scenario-utility">Laadvoordeel (schatting) · ' + money(result.smartSaving) + ' per jaar</p>' : ''}
+    ${result.savings ? '<p class="scenario-utility">Slimme diensten (schatting) · ' + money(result.savings) + ' per jaar</p>' : ''}
     <p class="scenario-utility">Stroomrekening ${money(result.utility)} · gemiddeld ${money(result.utility / 12)}/mnd</p>
     ${result.ownership ? `<p class="scenario-utility"><strong>${money(result.total)}</strong> inclusief ingevulde autokosten</p>` : ''}
     <details>
       <summary>Kostenopbouw</summary>
       <dl class="scenario-breakdown">
         ${row('Afname van het net', result.purchase)}
-        ${result.id === 'frankSmart' ? row('Slim laden · ' + amount(result.smartKwh), -result.smartSaving) : ''}
+        ${result.smartSaving ? row('Slim laden', -result.smartSaving) : ''}
+        ${result.solar ? row('Slim terugleveren', -result.solar) : ''}
+        ${result.heat ? row('Slim verwarmen', -result.heat) : ''}
         ${row('Netto teruglevering', -result.exportCredit)}
         ${row('Vaste leveringskosten', result.subscription)}
         ${row('Netbeheerkosten', result.gridFee)}
@@ -190,6 +200,19 @@ export function mountEnergyScenarios(page, meterProfile) {
     const preset = Object.entries(marketCases).find(([, values]) =>
       values.buy === s.dynamicBuy && values.sell === s.dynamicSell);
     market.value = preset?.[0] ?? 'custom';
+    const quote = page.querySelector('#frankQuoteSummary');
+    quote.hidden = ![s.frankQuote, s.frankQuoteExport, s.frankChargeMonthly].every(Number.isFinite);
+    if (!quote.hidden) {
+      const price = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' });
+      const variants = frankVariants(s, 12 * s.frankChargeMonthly, s.frankQuoteExport);
+      quote.innerHTML = '<h3>Frank Energie · persoonlijk rekenvoorbeeld</h3>' +
+        variants.map(v => {
+          const total = s.frankQuote - v.savings;
+          return '<p>' + v.title + '<br><strong>' + price.format(total / 12) + ' per maand</strong> · ' + price.format(total) + ' per jaar</p>';
+        }).join('') + '<p class="muted">De terugleverbonus is een schatting boven op de maandbedragen. Zonder deze bonus betaal je met slim laden en verwarmen ' +
+        price.format((s.frankQuote - 12 * (s.frankChargeMonthly + s.frankHeatMonthly)) / 12) +
+        ' per maand. Hieronder rekenen we met je eigen meetprofiel en auto.</p>';
+    }
     results.innerHTML = calculateScenarios(s).map(item => vehicleRow(s, item)).join('');
     try {
       localStorage.setItem(storageKey, JSON.stringify({ ...s, frankRatesLoaded: true }));
@@ -230,6 +253,7 @@ export function addEnergyScenarioPage() {
   page.setAttribute('aria-labelledby', 'scenarioTitle');
   page.innerHTML = `<div class="page-intro scenario-intro">
     <h1 id="scenarioTitle">Energiescenario’s</h1>
+    <section class="panel" id="frankQuoteSummary" hidden></section>
     <p class="muted"><span id="scenarioPeriod"></span> Bereken het effect van zonnepanelen, een warmtepomp en thuisladen.</p>
   </div>
   <form class="panel scenario-form">

@@ -28,6 +28,8 @@ export const defaults = {
   ...blankFixedTerms,
   vandebronDynamicFee: '', vandebronDynamicExportFee: '', vandebronDynamicMonthly: '', vandebronDynamicBonus: 0,
   frankDynamicFee: '', frankDynamicExportFee: '', frankDynamicMonthly: '', frankDynamicBonus: 0,
+  frankSpotBuy: '', frankSpotSell: '', frankTax: '', frankChargeMonthly: '',
+  frankSolarPercent: 0, frankHeatMonthly: 0, frankQuote: '', frankQuoteExport: '',
   frankSmartSaving: 0, frankSmartShare: 100,
   anwbPurchaseFee: 1.7,
   dynamicBuy: 30, dynamicSell: 4, dynamicMonthly: 8.50, dynamicBonus: 0,
@@ -122,7 +124,7 @@ export function readSharedContractOffers(hash) {
   if (!hash.startsWith('#aanbod?')) return null;
   const query = new URLSearchParams(hash.slice(8));
   const offerFields = Object.keys(defaults).filter(key => /^(vandebron|frank)/.test(key));
-  const fields = [...offerFields, 'dynamicBuy', 'dynamicSell', 'gridIn', 'gridOut'];
+  const fields = [...offerFields, 'gridFee', 'taxCredit', 'dynamicBuy', 'dynamicSell', 'gridIn', 'gridOut'];
   const values = {};
   for (const field of fields) {
     const value = query.get(field);
@@ -160,11 +162,26 @@ export function scenarioContracts(s) {
   return contracts;
 }
 
+export function frankVariants(s, charge, grossExport) {
+  const solar = Math.max(0, grossExport) * s.frankSolarPercent / 100;
+  const heat = 12 * s.frankHeatMonthly;
+  return [
+    ['frankDynamic', 'Dynamisch', 0, 0, 0],
+    ['frankSmart', 'Dynamisch + slim laden', charge, 0, 0],
+    ['frankSolar', 'Dynamisch + slim laden en slim terugleveren', charge, solar, 0],
+    ['frankAll', 'Dynamisch + slim laden, terugleveren en verwarmen', charge, solar, heat],
+  ].map(([id, title, smartSaving, solar, heat]) =>
+    ({ id, title, smartSaving, solar, heat, savings: smartSaving + solar + heat }));
+}
+
 export function calculateScenarios(s) {
   const fraction = daysFraction(s.switchDate, contractPeriod(s.contractStart));
   const contracts = scenarioContracts(s);
   const frank = contracts.find(c => c.id === 'frankDynamic');
-  if (frank) contracts.push({ ...frank, id: 'frankSmart', label: frank.label + ' + slim laden' });
+  if (frank) {
+    if (Number.isFinite(s.frankSpotBuy) && Number.isFinite(s.frankTax)) frank.buy = s.frankSpotBuy + s.frankTax + frank.buyFee;
+    if (Number.isFinite(s.frankSpotSell)) frank.sell = s.frankSpotSell - frank.sellFee;
+  }
   return vehicles.map(vehicle => {
     const reference = vehicle.id === 'jeep';
     const jeepFraction = reference ? 1 : fraction;
@@ -178,16 +195,19 @@ export function calculateScenarios(s) {
       ((s[vehicle.id + 'Purchase'] - s[vehicle.id + 'Residual']) / s.ownershipYears
         + s[vehicle.id + 'Running']) * (1 - jeepFraction));
 
-    const results = contracts.map(contract => {
+    const smartKwh = Math.min(energy.gridIn, energy.jeepKwh + energy.newKwh - energy.directSolar) * s.frankSmartShare / 100;
+    const charge = Number.isFinite(s.frankChargeMonthly)
+      ? (smartKwh > 0 ? 12 * s.frankChargeMonthly : 0) : smartKwh * s.frankSmartSaving / 100;
+    const plans = contracts.flatMap(c => c !== frank ? [c] :
+      frankVariants(s, charge, energy.gridOut * (c.sell + c.sellFee) / 100)
+        .map(v => ({ ...c, ...v, label: 'Frank Energie · ' + v.title })));
+    const results = plans.map(contract => {
       const purchase = (energy.gridIn * contract.buy - Math.max(0, energy.gridIn - 10000) * s.upperTaxDiscount) / 100;
       const exportCredit = energy.gridOut * contract.sell / 100;
       const subscription = 12 * contract.monthly;
-      const smartKwh = contract.id === 'frankSmart'
-        ? Math.min(energy.gridIn, energy.jeepKwh + energy.newKwh - energy.directSolar) * s.frankSmartShare / 100 : 0;
-      const smartSaving = smartKwh * s.frankSmartSaving / 100;
-      const utility = purchase - smartSaving - exportCredit + subscription + s.gridFee - s.taxCredit - contract.bonus;
+      const utility = purchase - (contract.savings ?? 0) - exportCredit + subscription + s.gridFee - s.taxCredit - contract.bonus;
       const energyTotal = utility + s.batteryAnnualCost - chargingRebate;
-      return { ...contract, smartKwh, smartSaving, purchase, exportCredit, subscription, utility, chargingRebate,
+      return { ...contract, smartKwh, purchase, exportCredit, subscription, utility, chargingRebate,
         ownership, energyTotal, total: energyTotal + ownership };
     });
     return { ...vehicle, energy, results };
