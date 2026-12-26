@@ -1,5 +1,5 @@
 import { mountQuarterEnergy } from './quarter-energy.js';
-import { calculateScenarios, defaults, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, vandebronFixedTerms } from './energy-scenario-model.js';
+import { calculateScenarios, defaults, marketCases, contractPeriod, profiles, readSharedContractOffers, readSharedMeterProfile, replacementVehicles, fixedOffers } from './energy-scenario-model.js';
 
 const storageKey = 'thuis_energy_scenarios_v1';
 const euros = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -22,7 +22,7 @@ const groups = [
     ['fixedMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['fixedBonus', 'Welkomstkorting', '€/jaar'],
   ]],
-  ...vandebronFixedTerms.map(({ id, years }) => ['Vandebron · ' + years + ' jaar vast', [
+  ...fixedOffers.map(({ id, years, provider }) => [provider + ' · ' + years + ' jaar vast', [
     [id + 'Buy', 'Afname incl. btw en belasting', 'ct/kWh', '.001'],
     [id + 'Compensation', 'Terugleververgoeding', 'ct/kWh', '.001'],
     [id + 'ExportFee', 'Terugleverkosten', 'ct/kWh', '.001'],
@@ -34,7 +34,15 @@ const groups = [
     ['vandebronDynamicExportFee', 'Inhouding op de beursprijs bij teruglevering', 'ct/kWh', '.01', -200],
     ['vandebronDynamicMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
     ['vandebronDynamicBonus', 'Korting eerste contractjaar', '€'],
-  ], 'Vul de drie tarieven uit het aanbod in. Beide dynamische contracten gebruiken hetzelfde marktprijsscenario. Een opslag ten gunste van teruglevering vul je als negatieve inhouding in.'],
+  ], 'Vul de drie tarieven uit het aanbod in. Alle dynamische contracten gebruiken hetzelfde marktprijsscenario. Een opslag ten gunste van teruglevering vul je als negatieve inhouding in.'],
+  ['Frank Energie · dynamisch + slim laden', [
+    ['frankDynamicFee', 'Inkoopopslag incl. btw', 'ct/kWh', '.0001'],
+    ['frankDynamicExportFee', 'Inhouding op de beursprijs bij teruglevering', 'ct/kWh', '.0001', -200],
+    ['frankDynamicMonthly', 'Vaste leveringskosten', '€/maand', '.0001'],
+    ['frankDynamicBonus', 'Korting eerste contractjaar', '€'],
+    ['frankSmartShare', 'Slim geladen aandeel van EV-netafname', '%'],
+    ['frankSmartSaving', 'Extra voordeel per slim geladen kWh', 'ct/kWh', '.01'],
+  ], 'Vul de drie tarieven in om met en zonder slim laden te vergelijken. Schat het extra voordeel ten opzichte van de gekozen stroomprijs. Tel een al verrekend voordeel niet opnieuw mee. De historische kwartiertabel gebruikt alleen gemeten afname, zonder laadscenario.'],
   ['ANWB Energie · dynamisch', [
     ['dynamicBuy', 'Gemiddelde afname incl. btw en belasting', 'ct/kWh', '.001'],
     ['dynamicSell', 'Gemiddelde netto teruglevering', 'ct/kWh', '.001', -200],
@@ -81,7 +89,7 @@ function fieldMarkup([name, label, unit, step = '1', min = 0]) {
     ? `type="date" min="2027-01-01" max="${name === 'contractStart' ? '2027-12-31' : '2028-12-31'}"`
     : `type="number" step="${step}" min="${min}" max="${unit === '%' ? 100 : 1000000}"`;
   return `<label class="scenario-field"><span>${label}</span>
-    <span class="scenario-input"><input name="${name}" ${attrs} ${name.startsWith('vandebron') && !name.endsWith('Bonus') ? '' : 'required'}>
+    <span class="scenario-input"><input name="${name}" ${attrs} ${/^(vandebron|frank(?!Smart))/.test(name) && !name.endsWith('Bonus') ? '' : 'required'}>
     ${unit === 'date' ? '' : `<span>${unit}</span>`}</span></label>`;
 }
 
@@ -97,6 +105,7 @@ function card(result, best) {
       <summary>Kostenopbouw</summary>
       <dl class="scenario-breakdown">
         ${row('Afname van het net', result.purchase)}
+        ${result.id === 'frankSmart' ? row('Slim laden · ' + amount(result.smartKwh), -result.smartSaving) : ''}
         ${row('Netto teruglevering', -result.exportCredit)}
         ${row('Vaste leveringskosten', result.subscription)}
         ${row('Netbeheerkosten', result.gridFee)}

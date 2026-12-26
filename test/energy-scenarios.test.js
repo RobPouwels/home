@@ -112,3 +112,18 @@ test('privé-aanbodlink herkent alleen rekenvelden en een geldige contractdatum'
   assert.deepEqual(contractPeriod(values.contractStart), { start: '2027-03-03', end: '2028-03-03' });
   assert.equal(readSharedContractOffers('#aanbod?contractStart=2027-02-31&vandebronBuy=geen'), null);
 });
+
+test('Frank vergelijkt vast en dynamisch en beloont alleen slim geladen netstroom', () => {
+  const settings = { ...scenarioDefaults, frankBuy: 25, frankCompensation: 7, frankExportFee: 3,
+    frankMonthly: 8, frankDynamicFee: 2, frankDynamicExportFee: 1, frankDynamicMonthly: 6,
+    frankSmartShare: 50, frankSmartSaving: 4 };
+  const rows = s => Object.fromEntries(calculateScenarios(s)[0].results.map(r => [r.id, r]));
+  const { frank, frankDynamic, frankSmart } = rows(settings);
+  assert.equal(frank.sell, 4);
+  assert.equal(frankDynamic.buy, 30.3);
+  assert.equal(frankDynamic.sell, 3);
+  assert.equal(frankSmart.smartKwh, 525);
+  assert.equal((frankDynamic.energyTotal - frankSmart.energyTotal).toFixed(2), '21.00');
+  assert.equal(rows({ ...settings, futureSolarShare: 100 }).frankSmart.smartSaving, 0);
+  assert.equal(rows({ ...settings, frankDynamicMonthly: '' }).frankSmart, undefined);
+});

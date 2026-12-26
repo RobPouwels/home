@@ -14,7 +14,9 @@ export const vandebronFixedTerms = [
   { id: 'vandebronTwo', years: 2 },
   { id: 'vandebronThree', years: 3 },
 ];
-const blankFixedTerms = Object.fromEntries(vandebronFixedTerms.flatMap(({ id }) =>
+export const fixedOffers = [...vandebronFixedTerms.map(term => ({ ...term, provider: 'Vandebron' })),
+  { id: 'frank', years: 1, provider: 'Frank Energie' }];
+const blankFixedTerms = Object.fromEntries(fixedOffers.flatMap(({ id }) =>
   ['Buy', 'Compensation', 'ExportFee', 'Monthly', 'Bonus'].map(field => [id + field, field === 'Bonus' ? 0 : '']),
 ));
 
@@ -25,6 +27,8 @@ export const defaults = {
   fixedBuy: 30.12, fixedCompensation: 8.05, fixedExportFee: 4.11, fixedMonthly: 10.99, fixedBonus: 0,
   ...blankFixedTerms,
   vandebronDynamicFee: '', vandebronDynamicExportFee: '', vandebronDynamicMonthly: '', vandebronDynamicBonus: 0,
+  frankDynamicFee: '', frankDynamicExportFee: '', frankDynamicMonthly: '', frankDynamicBonus: 0,
+  frankSmartSaving: 0, frankSmartShare: 100,
   anwbPurchaseFee: 1.7,
   dynamicBuy: 30, dynamicSell: 4, dynamicMonthly: 8.50, dynamicBonus: 0,
   gridFee: 582.45, taxCredit: 628.69, upperTaxDiscount: 2.4442,
@@ -99,7 +103,7 @@ export function readSharedMeterProfile(hash) {
 export function readSharedContractOffers(hash) {
   if (!hash.startsWith('#aanbod?')) return null;
   const query = new URLSearchParams(hash.slice(8));
-  const offerFields = Object.keys(defaults).filter(key => key.startsWith('vandebron'));
+  const offerFields = Object.keys(defaults).filter(key => /^(vandebron|frank)/.test(key));
   const fields = [...offerFields, 'dynamicBuy', 'dynamicSell', 'gridIn', 'gridOut'];
   const values = {};
   for (const field of fields) {
@@ -120,20 +124,19 @@ export function scenarioContracts(s) {
     { id: 'dynamic', label: 'ANWB Energie · dynamisch', buy: s.dynamicBuy,
       sell: s.dynamicSell, monthly: s.dynamicMonthly, bonus: s.dynamicBonus },
   ];
-  for (const { id, years } of vandebronFixedTerms) {
+  for (const { id, years, provider } of fixedOffers) {
     const [buy, compensation, fee, monthly] = ['Buy', 'Compensation', 'ExportFee', 'Monthly'].map(key => s[id + key]);
     if ([buy, compensation, fee, monthly].every(Number.isFinite)) {
-      contracts.push({ id, label: 'Vandebron · ' + years + ' jaar vast', buy, sell: compensation - fee,
+      contracts.push({ id, label: provider + ' · ' + years + ' jaar vast', buy, sell: compensation - fee,
         monthly, years, bonus: s[id + 'Bonus'] / years });
     }
   }
-  if ([s.vandebronDynamicFee, s.vandebronDynamicExportFee, s.vandebronDynamicMonthly].every(Number.isFinite)) {
-    contracts.push({
-      id: 'vandebronDynamic', label: 'Vandebron · dynamisch',
-      buy: s.dynamicBuy - s.anwbPurchaseFee + s.vandebronDynamicFee,
-      sell: s.dynamicSell - s.vandebronDynamicExportFee,
-      monthly: s.vandebronDynamicMonthly, bonus: s.vandebronDynamicBonus,
-    });
+  for (const [id, provider] of [['vandebronDynamic', 'Vandebron'], ['frankDynamic', 'Frank Energie']]) {
+    const [buyFee, sellFee, monthly] = ['Fee', 'ExportFee', 'Monthly'].map(key => s[id + key]);
+    if (![buyFee, sellFee, monthly].every(Number.isFinite)) continue;
+    contracts.push({ id, label: provider + ' · dynamisch', buyFee, sellFee,
+      buy: s.dynamicBuy - s.anwbPurchaseFee + buyFee, sell: s.dynamicSell - sellFee,
+      monthly, bonus: s[id + 'Bonus'] });
   }
 
   return contracts;
@@ -142,6 +145,8 @@ export function scenarioContracts(s) {
 export function calculateScenarios(s) {
   const fraction = daysFraction(s.switchDate, contractPeriod(s.contractStart));
   const contracts = scenarioContracts(s);
+  const frank = contracts.find(c => c.id === 'frankDynamic');
+  if (frank) contracts.push({ ...frank, id: 'frankSmart', label: frank.label + ' + slim laden' });
   return vehicles.map(vehicle => {
     const reference = vehicle.id === 'jeep';
     const jeepFraction = reference ? 1 : fraction;
@@ -159,9 +164,12 @@ export function calculateScenarios(s) {
       const purchase = (energy.gridIn * contract.buy - Math.max(0, energy.gridIn - 10000) * s.upperTaxDiscount) / 100;
       const exportCredit = energy.gridOut * contract.sell / 100;
       const subscription = 12 * contract.monthly;
-      const utility = purchase - exportCredit + subscription + s.gridFee - s.taxCredit - contract.bonus;
+      const smartKwh = contract.id === 'frankSmart'
+        ? Math.min(energy.gridIn, energy.jeepKwh + energy.newKwh - energy.directSolar) * s.frankSmartShare / 100 : 0;
+      const smartSaving = smartKwh * s.frankSmartSaving / 100;
+      const utility = purchase - smartSaving - exportCredit + subscription + s.gridFee - s.taxCredit - contract.bonus;
       const energyTotal = utility + s.batteryAnnualCost - chargingRebate;
-      return { ...contract, purchase, exportCredit, subscription, utility, chargingRebate,
+      return { ...contract, smartKwh, smartSaving, purchase, exportCredit, subscription, utility, chargingRebate,
         ownership, energyTotal, total: energyTotal + ownership };
     });
     return { ...vehicle, energy, results };

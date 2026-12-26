@@ -128,9 +128,9 @@ export function calculateQuarterCosts(meter, priceData, settings, options) {
     gridOut += quarter.gridOut;
     const month = options.applyMinimum && quarter.gridOut ? dutchMonth.format(quarter.time) : null;
     for (const row of rows) {
-      if (row.id === 'dynamic' || row.id === 'vandebronDynamic') {
-        const buyFee = row.id === 'dynamic' ? settings.anwbPurchaseFee : settings.vandebronDynamicFee;
-        const sellFee = row.id === 'dynamic' ? 0 : settings.vandebronDynamicExportFee;
+      if (row.id === 'dynamic' || row.buyFee !== undefined) {
+        const buyFee = row.id === 'dynamic' ? settings.anwbPurchaseFee : row.buyFee;
+        const sellFee = row.id === 'dynamic' ? 0 : row.sellFee;
         const market = price / 10;
         row.purchase += quarter.gridIn * (market * 1.21 + buyFee + options.tax) / 100;
         const grossExport = quarter.gridOut * market * options.exportVatFactor / 100;

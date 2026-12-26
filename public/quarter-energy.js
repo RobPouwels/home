@@ -1,13 +1,13 @@
 import { calculateQuarterCosts, parseHomeWizardCsv } from './quarter-energy-model.js';
-import { scenarioContracts, vandebronFixedTerms } from './energy-scenario-model.js';
+import { scenarioContracts, fixedOffers } from './energy-scenario-model.js';
 
 const metersMaxBytes = 10 * 1024 * 1024;
 const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
 const money = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' });
 const number = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat('nl-NL', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Amsterdam' });
-const fixedPlans = [{ id: 'fixed', label: 'Vattenfall 1 jaar' }, ...vandebronFixedTerms.map(({ id, years }) =>
-  ({ id, label: 'Vandebron ' + years + ' jaar' }))];
+const fixedPlans = [{ id: 'fixed', label: 'Vattenfall 1 jaar' }, ...fixedOffers.map(({ id, years, provider }) =>
+  ({ id, label: provider + ' ' + years + ' jaar' }))];
 
 export function mountQuarterEnergy(panel) {
   const select = panel.querySelector('input[type=file]');
@@ -70,7 +70,7 @@ export function mountQuarterEnergy(panel) {
         <thead><tr><th scope="col">Contract</th><th scope="col">Afname</th><th scope="col">Netto teruglevering</th>
         <th scope="col">Aanvulling minimum</th><th scope="col">Vaste posten en korting</th><th scope="col">Kosten over gekoppelde kwartieren</th></tr></thead>
         <tbody>${rows.map(row => `<tr><th scope="row">${row.label}</th><td>${money.format(row.purchase)}</td>
-          <td>${money.format(row.exportCredit)}</td><td>${row.id === 'dynamic' || row.id === 'vandebronDynamic' ? money.format(row.minimumTopUp) : '—'}</td><td>${money.format(row.subscription + row.netAndTaxCredit - row.discount)}</td>
+          <td>${money.format(row.exportCredit)}</td><td>${row.id === 'dynamic' || row.buyFee !== undefined ? money.format(row.minimumTopUp) : '—'}</td><td>${money.format(row.subscription + row.netAndTaxCredit - row.discount)}</td>
           <td><strong>${money.format(row.total)}</strong></td></tr>`).join('')}</tbody>
       </table></div>`;
   }
